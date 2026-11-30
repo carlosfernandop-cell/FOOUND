@@ -1,3 +1,20 @@
+# FOOUND engine and public site
+
+This repository contains FOOUND's Python engine, database migrations and the public website in `docs/`. The private app repository is the shared project home for the team: [start here](https://github.com/carlosfernandop-cell/foound-app).
+
+* [Project state and directory](https://github.com/carlosfernandop-cell/foound-app/blob/main/PROJECT-STATE.md) records source and deployment evidence separately.
+* [Active backlog](https://github.com/carlosfernandop-cell/foound-app/blob/main/roadmap.md) names the next task and its writer.
+* [Working process](https://github.com/carlosfernandop-cell/foound-app/blob/main/CONTRIBUTING.md) defines source handoffs, review and release.
+* [App and engine contract](FOOUND_APP_ENGINE_CONTRACT.md) and [product laws](product/PRODUCT_LAWS.md) remain here. Review later release evidence when older contract passages conflict with current behavior.
+
+The public Shortlist pipeline and the private client engine are distinct. Public edition commits are not proof of successful private client editions. The heartbeat can complete successfully while a client's work is held by recovery safeguards. Inspect job outcomes before making an operational claim.
+
+This repository is public. Keep private client information, credentials and operational evidence in the appropriate private system. The organization change does not deploy product code or authorize live jobs or database changes.
+
+## Historical public runner documentation
+
+The original README follows unchanged as provenance. Its setup instructions describe the older public runner, not a current onboarding or release procedure. The project home above is the current starting point.
+
 # Job Alerts — Creative & Brand Leadership
 
 > Historical public runner setup follows. It is not the current private FOOUND architecture or a launch readiness claim. For the local September intelligence review, source map, proposed changes and unresolved release gates, start with [the review record](product/INTELLIGENCE_REVIEW_2026_09_06.md). Production laws remain in `product/PRODUCT_LAWS.md`. This review branch has not been deployed.
