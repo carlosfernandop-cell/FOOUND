@@ -1,0 +1,290 @@
+"""Quality review 2026-12-01: what an edition may claim. No network, no key,
+no database, synthetic roles only. Runs under pytest and as a script.
+
+W   why now says only what the run observed: "still listed", never "still
+    open"; a missing posting date is said; a resurfaced role names the day
+    FOOUND first saw it. The public Shortlist default is byte-identical.
+T   a tie at the top is not a choice: no "I'd start with", the same label
+    whatever the input order; order, lead flag and the deep look unchanged.
+F   a failed read is named by an enum from the original loop's own report,
+    with no new call and no text kept; posting evidence is counted.
+N   nothing consequential moved: same seats, fits, order, refusals, unread.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import logging
+from datetime import datetime, timezone
+
+import hunt_runner as hr
+import test_hunt_runner as t
+
+check = t.check
+NOW = datetime(2026, 12, 1, 4, 0, tzinfo=timezone.utc)
+
+
+def _ja():
+    return hr._import_job_alerts_adapters()
+
+
+def _hunt(raw, score, *, fetch_jd=lambda _u: "", agent_no=9, prior=None, probe=None):
+    """One private first_edition through the Runner seam. Returns
+    (payload, html, stdout, logs). Any requests.post is a test failure."""
+    ja = _ja()
+    db = t.MemoryDb()
+    aid = t._ready_agent(db, t.STRUCTURED, agent_no=agent_no)
+    for p in prior or []:
+        db.editions.append({"agent_id": aid, "edition_date": "2026-09-04", "payload": p,
+                            "html": "<html></html>", "outcome": "seats"})
+    db.add_job(aid, "first_edition")
+    posts = []
+    saved_post = ja.requests.post
+    ja.requests.post = lambda *a, **k: posts.append(1) or (_ for _ in ()).throw(AssertionError("network"))
+    logs = []
+
+    class H(logging.Handler):
+        def emit(self, record):
+            logs.append(self.format(record))
+
+    h = H()
+    hr.log.addHandler(h)
+    out = io.StringIO()
+    captured = []
+    try:
+        with contextlib.redirect_stdout(out):
+            runner = hr.Runner(db, collector=lambda _c: raw, today=t.FROZEN_TODAY, fetch_jd=fetch_jd,
+                               score=score, profile=t.FIXTURE_PROFILE, state_loader=lambda _a, _n: None,
+                               model_probe=probe)
+            original = runner._hunt
+
+            def capture(*a, **k):
+                r = original(*a, **k)
+                captured.append(r)
+                return r
+            runner._hunt = capture
+            runner.run()
+    finally:
+        ja.requests.post = saved_post
+        hr.log.removeHandler(h)
+    check("no model or network call outside the injected scorer", posts == [])
+    r = captured[0]
+    return r["payload"], r["html"], out.getvalue(), "\n".join(logs)
+
+
+def _role(x, **kw):
+    return {"title": f"Creative Director {x}", "company": f"Co{x}", "location": "Remote",
+            "url": f"https://x.invalid/{x}", **kw}
+
+
+# ---------------------------------------------------------------------------
+# W · why now
+# ---------------------------------------------------------------------------
+
+def test_w_public_default_is_byte_identical():
+    ja = _ja()
+    now = t.FROZEN_NOW
+    check("W public no date", ja.why_now_text({"title": "x", "company": "y"}, False) == "Still open as of 8:00 AM ET")
+    check("W public new + posted", ja.why_now_text({"posted_at": datetime(2026, 8, 28, 8, tzinfo=timezone.utc)}, True, now=now)
+          == "Surfaced for the first time this morning &middot; posted today &middot; still open as of 8:00 AM ET")
+    check("W public resurfaced", ja.why_now_text({"posted_at": "2026-08-20T12:00:00Z"}, False, now=now)
+          == "Posted 8 days ago &middot; still open as of 8:00 AM ET")
+    check("W public ignores first_seen unless listed",
+          ja.why_now_text({}, False, now=now, as_of="9:00 AM UTC", first_seen="2026-08-01") == "Still open as of 9:00 AM UTC")
+
+
+def test_w_private_says_listed_not_open():
+    ja = _ja()
+    resurfaced = ja.why_now_text({"posted_at": None}, False, now=NOW, as_of="4:00 AM UTC",
+                                 listed=True, first_seen="2026-09-04")
+    check("W resurfaced, no date", resurfaced ==
+          "First seen Sep 4 &middot; no posting date given &middot; still listed as of 4:00 AM UTC", resurfaced)
+    new = ja.why_now_text({"posted_at": None}, True, now=NOW, as_of="4:00 AM UTC", listed=True, first_seen="2026-12-01")
+    check("W new, no date", new ==
+          "Surfaced for the first time this morning &middot; no posting date given &middot; still listed as of 4:00 AM UTC", new)
+    dated = ja.why_now_text({"posted_at": "2026-11-21T00:00:00Z"}, False, now=NOW, as_of="4:00 AM UTC",
+                            listed=True, first_seen="2026-11-24")
+    check("W dated keeps its age, no missing-date clause", dated ==
+          "First seen Nov 24 &middot; posted 10 days ago &middot; still listed as of 4:00 AM UTC", dated)
+    for fs in (None, "", "not a date", "2026-12-01", "2027-01-01"):
+        got = ja.why_now_text({}, False, now=NOW, as_of="4:00 AM UTC", listed=True, first_seen=fs)
+        check(f"W first_seen {fs!r} is omitted", got == "No posting date given &middot; still listed as of 4:00 AM UTC", got)
+    check("W another year names the year", ja.why_now_text({}, False, now=NOW, as_of="4:00 AM UTC", listed=True,
+                                                          first_seen="2025-11-30").startswith("First seen Nov 30, 2025"))
+    check("W no clock, no invented clock", ja.why_now_text({}, False, now=NOW, listed=True) == "No posting date given &middot; still listed")
+
+
+def test_w_private_edition_never_says_still_open():
+    raw = [_role("A"), _role("B", posted_at=datetime(2026, 8, 30, tzinfo=timezone.utc))]
+    prior_key = hr.role_key(raw[0])
+    prior = [{"seats": [{"role_key": prior_key, "first_seen": "2026-08-04"}]}]
+    p, html_doc, out, logs = _hunt(raw, t._score_by_title({}, default=(70, "w", "p")), prior=prior)
+    wn = {s["company"]: s["why_now"] for s in p["seats"]}
+    check("W e2e resurfaced undated", wn["CoA"].startswith("First seen Aug 4 &middot; no posting date given &middot; still listed as of "), wn)
+    import re
+    check("W e2e new dated (the runner's clock is the wall clock)",
+          re.fullmatch(r"Surfaced for the first time this morning &middot; posted \d+ days ago &middot; "
+                       r"still listed as of \d{1,2}:\d{2} [AP]M UTC", wn["CoB"]) is not None, wn)
+    check("W e2e never 'still open'", "still open" not in json.dumps(p).lower() and "still open" not in html_doc.lower())
+
+
+# ---------------------------------------------------------------------------
+# T · a tie at the top
+# ---------------------------------------------------------------------------
+
+def test_t_tie_is_not_a_choice_and_is_order_independent():
+    a = {"role_key": "a", "company": "Alpha", "fit": 60}
+    b = {"role_key": "b", "company": "Beta", "fit": 60}
+    one, two = hr.assign_editorial_labels([a, b]), hr.assign_editorial_labels([b, a])
+    for labeled in (one, two):
+        check("T same label for both orders", [s["seclabel"] for s in labeled] == ["I can't separate these two"] * 2)
+        check("T no I'd start with", not any("start with" in s["seclabel"] for s in labeled))
+        check("T flags", [s["tied_at_top"] for s in labeled] == [True, True] and [s["lead"] for s in labeled] == [True, False])
+    check("T order still the input's (no reordering)", [s["company"] for s in one] == ["Alpha", "Beta"]
+          and [s["company"] for s in two] == ["Beta", "Alpha"])
+
+
+def test_t_untied_and_lower_ties_unchanged():
+    lab = hr.assign_editorial_labels([{"company": "A", "fit": 61}, {"company": "B", "fit": 60}, {"company": "C", "fit": 60}])
+    check("T one point apart is still a choice (no threshold invented)",
+          lab[0]["seclabel"] == "I'd start with A" and not lab[0]["tied_at_top"])
+    check("T a tie below the top keeps its old labels",
+          [s["seclabel"] for s in lab[1:]] == ["Worth your attention"] * 2 and not any(s["tied_at_top"] for s in lab))
+    strong = hr.assign_editorial_labels([{"company": "A", "fit": 85}, {"company": "B", "fit": 85}, {"company": "C", "fit": 82}])
+    check("T strong tie, then the remainder as before",
+          [s["seclabel"] for s in strong] == ["I can't separate these two"] * 2 + ["Unusually strong"])
+    check("T unscored seats are never a tie", hr.assign_editorial_labels([{"company": "A"}, {"company": "B"}])[0]["seclabel"]
+          == "I'd start with A")
+    check("T one seat", hr.assign_editorial_labels([{"company": "A", "fit": 60}])[0]["seclabel"] == "I'd start with A")
+    check("T empty", hr.assign_editorial_labels([]) == [])
+
+
+def test_t_edition_and_payload_say_the_tie():
+    raw = [_role("A"), _role("B")]
+    p, html_doc, _out, _logs = _hunt(raw, t._score_by_title({}, default=(60, "w", "p")))
+    check("T payload", [(s["tied_at_top"], s["seclabel"]) for s in p["seats"]] == [(True, "I can't separate these two")] * 2)
+    check("T structural lead unchanged", [s["lead"] for s in p["seats"]] == [True, False])
+    check("T html says it once, never I'd start", html_doc.count("I can&rsquo;t separate these two") == 1
+          and "start with" not in html_doc)
+    p2, html2, _o, _l = _hunt(raw, t._score_by_title({"Creative Director A": (61, "w", "p")}, default=(60, "w", "p")))
+    check("T untied edition unchanged", p2["seats"][0]["seclabel"] == "I'd start with CoA" and "I&rsquo;d start with CoA" in html2)
+
+
+# ---------------------------------------------------------------------------
+# F · failed reads and posting evidence
+# ---------------------------------------------------------------------------
+
+def test_f_classifier_table():
+    c = hr.classify_fit_failure
+    rows = [
+        ('  [Fit API 400] {"error": "RAWBODY"}', "http_4xx"),
+        ("  [Fit API 401] {}", "http_4xx"),
+        ("  [Fit API 429] {}", "http_429"),
+        ("  [Fit API 500] {}", "http_5xx"),
+        ("  [Fit API 529] overloaded", "http_5xx"),
+        ("  [Fit error] Role X: HTTPSConnectionPool(host='h', port=443): Read timed out. (read timeout=60)", "timeout"),
+        ("  [Fit error] Role X: 'score'", "error"),
+        ("  [Fit attempt 1] unusable reply: 'x'\n  [Fit attempt 2] unusable reply: 'y'", "unusable_reply"),
+        ("  [Fit attempt 1] unusable reply: 'x'\n  [Fit API 529] overloaded", "http_5xx"),
+        ("", "unreported"),
+    ]
+    for text, want in rows:
+        check(f"F {want}", c(text) == want, c(text))
+    check("F enum closed", set(want for _t, want in rows) <= set(hr.FIT_FAILURE_REASONS))
+    e = hr.posting_evidence_class
+    check("F posting none", e("") == "none" and e("   \n ") == "none" and e(None) == "none")
+    check("F posting short", e("You need to enable JavaScript to run this app.") == "short")
+    check("F posting text", e("Responsibilities " * 40) == "text")
+
+
+def test_f_partial_failures_are_named_without_text_or_calls():
+    calls = []
+
+    def scorer(_a, _p, job, jd):
+        calls.append(job["title"])
+        tag = job["title"][-1]
+        if tag == "A":
+            return 72, "why RAWWHY", "pause"
+        if tag == "B":
+            print('  [Fit API 429] {"error": {"message": "RAWBODY rate"}}')
+        elif tag == "C":
+            print(f"  [Fit error] {job['title']}: HTTPSConnectionPool(host='secret.invalid'): Read timed out.")
+        else:
+            print("  [Fit attempt 1] unusable reply: 'RAWREPLY'")
+            print("  [Fit attempt 2] unusable reply: 'RAWREPLY'")
+        return None, None, None
+
+    raw = [_role(x) for x in "ABCD"]
+    probes = []
+    p, html_doc, out, logs = _hunt(raw, scorer, probe=lambda: probes.append(1) or "all_model_reads_failed")
+    check("F one read per role, no retry added", sorted(calls) == sorted(r["title"] for r in raw))
+    check("F no probe on a partial day", probes == [])
+    check("F counts keys unchanged (the exact-dict test elsewhere still holds)",
+          not any(k.startswith(("read_", "posting")) for k in p["counts"]), sorted(p["counts"]))
+    check("F counts as before", p["counts"]["model_reads_attempted"] == 4 and p["counts"]["model_reads_failed"] == 3)
+    check("F classes", p["read_quality"]["failed"] == {"http_429": 1, "timeout": 1, "unusable_reply": 1}, p["read_quality"])
+    line = [ln for ln in out.splitlines() if ln.startswith("[operator]")][0]
+    check("F operator line names them last", line.endswith(" read_failed=http_429:1,timeout:1,unusable_reply:1 posting=none:4"), line)
+    blob = out + "\n" + logs + "\n" + json.dumps(p["read_quality"]) + json.dumps(p["counts"])
+    check("F nothing captured leaks", not any(x in blob for x in ("RAWBODY", "RAWREPLY", "RAWWHY", "secret.invalid",
+                                                                    "Creative Director", "CoB", "x.invalid")))
+
+
+def test_f_all_reads_failed_still_probes_once_and_names_classes():
+    probes = []
+
+    def scorer(_a, _p, _job, _jd):
+        print("  [Fit API 400] {}")
+        return None, None, None
+
+    p, _h, out, _l = _hunt([_role("A"), _role("B")], scorer, probe=lambda: probes.append(1) or "all_model_reads_failed")
+    check("F existing probe behaviour kept", probes == [1] and p["engine_reason"] == "all_model_reads_failed")
+    check("F classes on an unavailable day", p["read_quality"]["failed"] == {"http_4xx": 2})
+    check("F unavailable operator line carries them", "read_failed=http_4xx:2" in out, out)
+
+
+def test_f_posting_evidence_is_counted_and_never_changes_the_input():
+    pages = {"https://x.invalid/A": "", "https://x.invalid/B": "You need to enable JavaScript to run this app.",
+             "https://x.invalid/C": "About the role. " * 40}
+    seen = {}
+
+    def scorer(_a, _p, job, jd):
+        seen[job["title"]] = jd
+        return 70, "w", "p"
+
+    raw = [_role("A"), _role("B"), _role("C")]
+    p, _h, out, _l = _hunt(raw, scorer, fetch_jd=lambda u: pages[u])
+    check("F the judge receives exactly what was fetched", [seen[r["title"]] for r in raw] == [pages[r["url"]] for r in raw])
+    check("F posting counts", p["read_quality"]["posting"] == {"none": 1, "short": 1, "text": 1}, p["read_quality"])
+    by = {s["company"]: s["posting_evidence"] for s in p["seats"]}
+    check("F per seat", by == {"CoA": "none", "CoB": "short", "CoC": "text"}, by)
+    check("F evidence hash rule unchanged", [bool(s["evidence_hash"]) for s in sorted(p["seats"], key=lambda s: s["company"])]
+          == [False, True, True])
+
+
+def test_f_operator_tail_drops_anything_outside_the_enums():
+    line = hr.operator_line(9, {}, "ai", "seats", read_quality={"failed": {"http_429": 2, "Secret Role": 1, "error": True},
+                                                                "posting": {"none": 1, "<b>": 3}})
+    check("F only enums and ints", line.endswith(" read_failed=http_429:2 posting=none:1"), line)
+    check("F absent read_quality adds nothing", hr.operator_line(9, {}, "ai", "seats").endswith("outcome=seats"))
+
+
+def main():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    failed = 0
+    for fn in tests:
+        print(fn.__name__)
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            failed += 1
+            print(f"  FAIL {fn.__name__}: {e}")
+    print()
+    print(f"GATE: {'FAIL' if failed else 'PASS'} — {len(tests) - failed}/{len(tests)} read honesty tests.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
