@@ -10,7 +10,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
-APPROVED_SHA256 = "e942f550b8355242784b10b085409ee894ff824bfe51b1df7934a93f6cf95533"
+APPROVED_SHA256 = "235d745d59907a2a0136347fa2e0d8dd3de321e3feacfb02e2c234527f774ac9"
 
 
 class LandingPublicationTests(unittest.TestCase):
@@ -22,20 +22,23 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertIn('id="reference-jonas"', text)
         self.assertIn('id="reference-priya"', text)
         self.assertIn('id="reference-tomasz"', text)
-        self.assertIn('href="https://foound.lovable.app/"', text)
+        self.assertIn('href="https://app.foound.ai/"', text)
+        self.assertIn('href="https://app.foound.ai/candidate/002"', text)
+        self.assertNotIn('foound.lovable.app', text)
         self.assertNotIn('{{DISCOVERY_URL}}', text)
         self.assertIn('href="mara-at-work.html"', text)
 
     def test_approved_mara_example_and_safe_destinations(self):
         page = (ROOT / "docs/mara-at-work.html").read_bytes()
         self.assertEqual(hashlib.sha256(page).hexdigest(),
-                         "837e0bd06d54934c76cb0db4d83e208ec102af86827b18a356ffeac6cbd6d952")
+                         "b2fb007235fb8f2afcb39245459ec28118611df1b5dcea40696070e3f6e15c40")
         text = page.decode()
         self.assertIn('href="./#candidate-showcase"', text)
         self.assertIn('Sample opportunities, not live openings.', text)
         self.assertIn('Example Brief for Mara Lindqvist', text)
         for forbidden in ('fetch(', 'XMLHttpRequest', 'supabase', 'localStorage',
-                          'sessionStorage', '<form', 'design-review/'):
+                          'sessionStorage', '<form', 'design-review/',
+                          'fonts.googleapis.com', 'Schibsted'):
             self.assertNotIn(forbidden, text)
 
     def test_daily_generation_never_overwrites_landing(self):
