@@ -958,7 +958,7 @@ def send_email(agent, new_jobs: list, notion_saved: int = 0):
         s.starttls()
         s.login(GMAIL_USER, GMAIL_PASSWORD)
         s.sendmail(GMAIL_USER, RECIPIENT, msg.as_string())
-    print(f"Email sent to {RECIPIENT}")
+    print("Email sent")  # never the address: these Actions logs are public
 
 # ======================================================================
 # FIT ENGINE — ranks roles against Carlos's profile using the Claude API
