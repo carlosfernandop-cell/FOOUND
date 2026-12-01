@@ -249,6 +249,43 @@ Two distinct openings must not collapse. A minor title tweak on the
 same posting ID or URL must not look new. `title|company` alone is
 not durable enough and is no longer the identity.
 
+### What a private edition may claim (proposed, quality review 2026-12-01)
+
+*Additive. Proposed for review; not in force until accepted. Nothing here
+changes eligibility, scores, the floor, the cap, read budgets, sources,
+remembered judgments, retries or the deep look.*
+
+- **Why now states observations only.** A private seat's `why_now` may say
+  that FOOUND surfaced the role for the first time, the day it first saw a
+  resurfaced role (`first_seen`), the source's posting age when the source
+  gives a date, that no posting date was given, and that the role was
+  still listed when this run collected the board, with the run's clock.
+  It never says "still open": no step checks that a role still takes
+  applications. The public Shortlist wording is unchanged by this rule.
+- **A tie at the top is said, not resolved.** When two or more seats share
+  the highest fit, none is announced as where FOOUND would start. Each
+  tied seat carries `tied_at_top: true` and the seclabel
+  "I can't separate these two" (three, four, …). Order and the single
+  structural `lead: true` on the first seat are unchanged. A one point
+  difference is still a choice.
+- **Posting evidence is recorded.** Every judged seat and refusal carries
+  `posting_evidence`: `text`, `short` (fewer than 300 readable characters
+  reached the judge as posting text) or `none` (the judge was told to work
+  from title and company). Observability only.
+- **Failed reads are named, never quoted.** `payload.read_quality` is
+  `{failed: {reason: n}, posting: {class: n}}`. Reasons are a closed enum
+  (`http_4xx`, `http_429`, `http_5xx`, `timeout`, `unusable_reply`,
+  `error`, `unreported`) taken from the original loop's own report, which
+  is classified and dropped. No prompt, posting, title, URL or provider
+  body is kept, and no call is made to classify. The operator line ends
+  with `read_failed=…` and `posting=…` as enum counts. `counts` keeps its
+  existing keys.
+- **App requirement.** Where the app labels the first seat itself, it
+  should render the payload's `seclabel` (or honour `tied_at_top`) so a tie
+  is not announced as a choice. The app may show `posting_evidence` when
+  it is `none` or `short`. Both fields are additive; older payloads lack
+  them and mean what they meant.
+
 ## Readiness (v1 temporary architecture)
 
 *This is temporary architecture, not the permanent readiness
