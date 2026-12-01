@@ -5,7 +5,7 @@ This repository contains FOOUND's Python engine, database migrations and the pub
 * [Project state and directory](https://github.com/carlosfernandop-cell/foound-app/blob/main/PROJECT-STATE.md) records source and deployment evidence separately.
 * [Active backlog](https://github.com/carlosfernandop-cell/foound-app/blob/main/roadmap.md) names the next task and its writer.
 * [Working process](https://github.com/carlosfernandop-cell/foound-app/blob/main/CONTRIBUTING.md) defines source handoffs, review and release.
-* [App and engine contract](FOOUND_APP_ENGINE_CONTRACT.md) and [product laws](product/PRODUCT_LAWS.md) remain here. Review later release evidence when older contract passages conflict with current behavior.
+* [App and engine contract](product/FOOUND_APP_ENGINE_CONTRACT.md) and [product laws](product/PRODUCT_LAWS.md) remain here. Review later release evidence when older contract passages conflict with current behavior.
 
 The public Shortlist pipeline and the private client engine are distinct. Public edition commits are not proof of successful private client editions. The heartbeat can complete successfully while a client's work is held by recovery safeguards. Inspect job outcomes before making an operational claim.
 
