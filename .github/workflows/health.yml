@@ -1,0 +1,45 @@
+name: health
+
+# Once a day, say so when the service has stopped working. Read only.
+# Emails the operator and turns this run red when a working agent has had
+# no edition for 30 hours, when hunts are failing, or when the database
+# cannot be read. Independent of the heartbeat it watches. Logs are public:
+# health_watch.py prints agent numbers, counts and closed codes only.
+on:
+  schedule:
+    - cron: "17 13 * * *"        # 13:17 UTC, after the ~04:00 UTC private hunts
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Read and report without emailing"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install requests==2.33.1
+      - name: Every working agent got an edition
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
+          FOOUND_ALERT_EMAIL: ${{ secrets.FOOUND_ALERT_EMAIL }}
+          FOOUND_DAILY_EDITIONS: ${{ vars.FOOUND_DAILY_EDITIONS }}
+        run: python health_watch.py ${{ inputs.dry_run == 'true' && '--dry-run' || '' }}
