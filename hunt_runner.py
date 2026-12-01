@@ -1359,6 +1359,15 @@ def coerce_fit(value) -> Optional[int]:
     return None
 
 
+TIED_TOP_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six",
+                  7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+
+
+def tied_top_label(n: int) -> str:
+    """The seclabel when the judgment does not separate the first seats."""
+    return f"I can't separate these {TIED_TOP_WORDS.get(n, str(n))}"
+
+
 def assign_editorial_labels(seats: list[dict]) -> list[dict]:
     """Shortlist seclabels. Lead = highest fit among final seats.
 
@@ -1367,12 +1376,30 @@ def assign_editorial_labels(seats: list[dict]) -> list[dict]:
     lead_job = ranked[0] → I'd start with {company}
     remaining fit>=80 → Unusually strong; else Worth your attention.
     Stable on ties. Does not re-sort the raw market.
+
+    Quality review 2026-12-01: when the first seats share the top fit, the
+    judgment did not choose between them; only input order did. Order and
+    the structural `lead` flag are unchanged (the first seat still opens
+    first and still receives the one deep look), but no seat is announced
+    as where FOOUND would start. Every seat in the tied group carries
+    `tied_at_top` and the one label tied_top_label(n).
     """
     ordered = sorted(seats, key=lambda j: (j.get("fit") or -1), reverse=True)
+    top = coerce_fit(ordered[0].get("fit")) if ordered else None
+    n_tied = 0
+    if top is not None:
+        while n_tied < len(ordered) and coerce_fit(ordered[n_tied].get("fit")) == top:
+            n_tied += 1
+    if n_tied < 2:
+        n_tied = 0
     out = []
     for i, seat in enumerate(ordered):
         row = dict(seat)
-        if i == 0:
+        row["tied_at_top"] = i < n_tied
+        if i < n_tied:
+            row["lead"] = i == 0
+            row["seclabel"] = tied_top_label(n_tied)
+        elif i == 0:
             row["lead"] = True
             company = row.get("company") or row.get("handle") or ""
             row["seclabel"] = f"I'd start with {company}"
@@ -1406,13 +1433,13 @@ def _posted_mon_d(posted_at) -> str:
 
 
 def _seclabel_html(seat: dict) -> str:
-    if seat.get("lead"):
+    if seat.get("lead") and not seat.get("tied_at_top"):
         company = html.escape(seat.get("company") or seat.get("handle") or "")
         return (
             '<div class="seclabel" style="margin-top:5vh;">'
             f"I&rsquo;d start with {company}</div>"
         )
-    label = html.escape(seat.get("seclabel") or "Worth your attention")
+    label = html.escape(seat.get("seclabel") or "Worth your attention").replace("&#x27;", "&rsquo;")
     return f'<div class="seclabel">{label}</div>'
 
 
@@ -1624,7 +1651,9 @@ def seat_payload(s: dict) -> dict:
         "fit": coerce_fit(s.get("fit")),
         "tier": _fit_tier_label(coerce_fit(s.get("fit"))) if coerce_fit(s.get("fit")) is not None else "",
         "lead": bool(s.get("lead")),
+        "tied_at_top": bool(s.get("tied_at_top")),
         "seclabel": s.get("seclabel") or "",
+        "posting_evidence": s.get("posting_evidence") or "",
         "judged_on": s.get("judged_on") or "",
         "evidence_hash": s.get("evidence_hash") or "",
         "research": dict(s.get("research") or {}),
@@ -1642,6 +1671,7 @@ def refusal_payload(r: dict, relook: bool = False) -> dict:
         "pause": r.get("ai_pause") or "",
         "why": r.get("ai_why") or "",
         "relook": bool(relook),
+        "posting_evidence": r.get("posting_evidence") or "",
         "judged_on": r.get("judged_on") or "",
         "evidence_hash": r.get("evidence_hash") or "",
         "research": dict(r.get("research") or {}),
@@ -1676,6 +1706,7 @@ def build_payload(seats: list[dict], compiled: dict, engine_sha: str,
             "lead_research_status": ledger.get("lead_research_status") or "not_requested",
             "judgment_status": ledger.get("judgment_status") or "unknown",
             "intelligence": dict(ledger.get("intelligence") or {}),
+            "read_quality": dict(ledger.get("read_quality") or {}),
             "read_budget": ledger.get("read_budget"),
             "candidate_context": ledger.get("candidate_context") or {},
             "judgment_basis": dict(ledger.get("judgment_basis") or {}),
@@ -1750,6 +1781,44 @@ def classify_brief_line(line, captured: str) -> str:
     if "[Brief error]" in t:
         return "error"
     return "empty"
+
+
+# Quality review 2026-12-01. score_fit reports a failed read on stdout and
+# returns (None, None, None). These name that report without keeping it:
+# the status code family, the requests library's own timeout wording, or the
+# original loop's markers. No prompt, posting, title or provider body is kept.
+FIT_FAILURE_REASONS = ("http_4xx", "http_429", "http_5xx", "timeout",
+                       "unusable_reply", "error", "unreported")
+
+
+def classify_fit_failure(captured: str) -> str:
+    """score_fit's stdout on a failed read → FIT_FAILURE_REASONS."""
+    t = captured or ""
+    m = re.search(r"\[Fit API\s*(\d{3})\]", t)
+    if m:
+        code = m.group(1)
+        return "http_429" if code == "429" else "http_4xx" if code.startswith("4") else "http_5xx"
+    if "[Fit error]" in t:
+        return "timeout" if "timed out" in t else "error"
+    if "unusable reply" in t:
+        return "unusable_reply"
+    return "unreported"
+
+
+# How much posting text a judgment had. Observability only: it changes no
+# prompt, score, floor, budget or seat. "none" means the judge was told to
+# work from title and company; "short" means fewer than POSTING_SHORT_CHARS
+# readable characters reached it as posting text (a JavaScript shell or a
+# bare error page looks like this; a real posting rarely does).
+POSTING_EVIDENCE = ("text", "short", "none")
+POSTING_SHORT_CHARS = 300
+
+
+def posting_evidence_class(jd) -> str:
+    text = re.sub(r"\s+", " ", jd).strip() if isinstance(jd, str) else ""
+    if not text:
+        return "none"
+    return "short" if len(text) < POSTING_SHORT_CHARS else "text"
 
 
 def _has_anthropic_key(ja) -> bool:
@@ -2166,12 +2235,19 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
                                       judgment_hash=basis["hash"])
     relook_keys = set(second_look or set())
     model_reads = {"attempted": 0, "failed": 0, "remembered": 0}
+    # Quality review 2026-12-01: what each failed read reported (an enum, from
+    # the original loop's own stdout, which is classified and dropped) and
+    # how much posting text each judgment had. Counts only; no text is kept.
+    read_quality = {"failed": {}, "posting": {}}
 
     def counted(real_score):
         def counted_score(a, p, job, jd):
             key = key_fn(job)
             evidence_hash = posting_evidence_hash(job, jd)
             job["evidence_hash"] = evidence_hash
+            posting = posting_evidence_class(jd)
+            job["posting_evidence"] = posting
+            read_quality["posting"][posting] = read_quality["posting"].get(posting, 0) + 1
             r = remembered.get(key)
             if (r is not None and evidence_hash and r["evidence_hash"] == evidence_hash
                     and key not in relook_keys):
@@ -2183,9 +2259,12 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
                     job["deep"] = dict(r["deep"])
                 return (r["fit"], r["why"], r["pause"])
             model_reads["attempted"] += 1
-            out = real_score(a, p, job, jd)
+            with _captured_stdio() as buf:
+                out = real_score(a, p, job, jd)
             if not out or out[0] is None:
                 model_reads["failed"] += 1
+                why = classify_fit_failure(buf.getvalue())
+                read_quality["failed"][why] = read_quality["failed"].get(why, 0) + 1
             else:
                 job["judged_on"] = today.isoformat()
             return out
@@ -2298,7 +2377,8 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
         # 11. why now, labels -------------------------------------------------
         as_of = compiled_clock(now, agent_no)
         for j in ranked_all:
-            j["why_now"] = ja.why_now_text(j, j["role_key"] in new_keys, now=now, as_of=as_of)
+            j["why_now"] = ja.why_now_text(j, j["role_key"] in new_keys, now=now, as_of=as_of,
+                                           listed=True, first_seen=j.get("first_seen"))
 
     seats = assign_editorial_labels(ranked)
     n_read = len(ranked_all)
@@ -2377,6 +2457,8 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
         "deep_role_key": deep_role_key,
         "lead_research_status": lead_research_status,
         "intelligence": {"deep": deep_reason, "statline": brief_reason},
+        "read_quality": {"failed": dict(sorted(read_quality["failed"].items())),
+                         "posting": dict(sorted(read_quality["posting"].items()))},
         "read_budget": read_budget,
         "candidate_context": ctx.receipt(),
         "judgment_basis": basis,
@@ -2408,6 +2490,7 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
         "engine": ledger["engine"],
         "engine_reason": engine_reason,
         "intelligence": ledger["intelligence"],
+        "read_quality": ledger["read_quality"],
         "authority": ledger["authority"],
     }
 
@@ -2438,9 +2521,17 @@ def draft_with_model(ja, prompt: str, max_tokens: int = 2500) -> str:
         return ""
 
 
+def _enum_counts(d) -> str:
+    """{enum: n} → "a:1,b:2". Keys are closed enums; anything else is dropped."""
+    allowed = set(FIT_FAILURE_REASONS) | set(POSTING_EVIDENCE)
+    return ",".join(f"{k}:{int(v)}" for k, v in sorted((d or {}).items())
+                    if k in allowed and isinstance(v, int) and not isinstance(v, bool))
+
+
 def operator_line(agent_no, counts: dict, engine: str, outcome: str,
                   engine_reason: str = "", authority: dict | None = None,
-                  intelligence: dict | None = None) -> str:
+                  intelligence: dict | None = None,
+                  read_quality: dict | None = None) -> str:
     """One public-safe line: numbers, enums and hashes only."""
     c = counts or {}
     a = authority or {}
@@ -2460,7 +2551,17 @@ def operator_line(agent_no, counts: dict, engine: str, outcome: str,
         f"excluded={c.get('excluded', 0)} read={c.get('read', 0)} "
         f"unread={c.get('unread', 0)} seated={c.get('seated', 0)} "
         f"refused={c.get('refused', 0)} engine={engine} outcome={outcome}{tail}"
+        f"{_read_quality_tail(read_quality)}"
     )
+
+
+def _read_quality_tail(read_quality) -> str:
+    """Appended last, so every earlier field keeps its place in the line."""
+    if not read_quality:
+        return ""
+    failed = _enum_counts(read_quality.get("failed"))
+    posting = _enum_counts(read_quality.get("posting"))
+    return (f" read_failed={failed}" if failed else "") + (f" posting={posting}" if posting else "")
 
 
 HUNT_PUBLISH_PUBLIC = False  # this engine never publishes
@@ -3498,7 +3599,8 @@ class Runner:
         if result.get("outcome") == "unavailable":
             print(operator_line(result.get("agent_no"), result["counts"],
                                 result["engine"], "unavailable",
-                                engine_reason=result.get("engine_reason", "")))
+                                engine_reason=result.get("engine_reason", ""),
+                                read_quality=result.get("read_quality")))
             raise HuntError("judgment_unavailable")
         version = brief.get("version")
         job_payload = job.get("payload") or {}
@@ -3544,7 +3646,8 @@ class Runner:
                             result["engine"], result["outcome"],
                             engine_reason=result.get("engine_reason", ""),
                             authority=result.get("authority"),
-                            intelligence=result.get("intelligence")))
+                            intelligence=result.get("intelligence"),
+                            read_quality=result.get("read_quality")))
         report.action = "edition"
         report.seats = len(result["seats"])
         report.detail["outcome"] = result["outcome"]
@@ -3624,7 +3727,8 @@ class Runner:
                              result["engine"], result["outcome"],
                              engine_reason=result.get("engine_reason", ""),
                              authority=result.get("authority"),
-                             intelligence=result.get("intelligence"))
+                             intelligence=result.get("intelligence"),
+                             read_quality=result.get("read_quality"))
         print(line)
         if fixture_path:
             rows = []

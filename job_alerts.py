@@ -1996,7 +1996,8 @@ requestAnimationFrame(function(){ requestAnimationFrame(function(){
 </html>
 """
 
-def why_now_text(job: dict, is_new: bool, now=None, as_of: str | None = None) -> str:
+def why_now_text(job: dict, is_new: bool, now=None, as_of: str | None = None,
+                 *, listed: bool = False, first_seen: str | None = None) -> str:
     """Existing Shortlist why-now: new vs posted_at vs still-open.
 
     Extracted from build_shortlist._argument so hunt seats reuse this
@@ -2004,6 +2005,13 @@ def why_now_text(job: dict, is_new: bool, now=None, as_of: str | None = None) ->
     or hunt new_or_resurfaced == "new". `as_of` is the clock named in
     "still open as of …"; the Shortlist passes nothing and keeps its
     8:00 AM ET, the private hunt passes its real compile clock (Move 1 v1.3).
+
+    `listed=True` (the private hunt; quality review 2026-12-01) says only
+    what the run observed. The role was in this run's board collect, so it
+    is "still listed"; nothing checked that it still takes applications, so
+    it is never "still open". A missing posting date is said, not skipped,
+    and a role seen before names the day FOOUND first saw it (`first_seen`,
+    ISO date from personal history). The public default is unchanged.
     """
     if now is None:
         now = datetime.now(timezone.utc)
@@ -2013,6 +2021,10 @@ def why_now_text(job: dict, is_new: bool, now=None, as_of: str | None = None) ->
     parts = []
     if is_new:
         parts.append("Surfaced for the first time this morning")
+    elif listed:
+        seen_on = _first_seen_phrase(first_seen, now)
+        if seen_on:
+            parts.append(f"first seen {seen_on}")
     if pa is not None:
         if getattr(pa, "tzinfo", None) is None:
             pa = pa.replace(tzinfo=timezone.utc)
@@ -2023,9 +2035,30 @@ def why_now_text(job: dict, is_new: bool, now=None, as_of: str | None = None) ->
             parts.append("posted yesterday")
         else:
             parts.append(f"posted {days} days ago")
-    parts.append(f"still open as of {as_of or '8:00 AM ET'}")
+    elif listed:
+        parts.append("no posting date given")
+    if listed:
+        parts.append(f"still listed as of {as_of}" if as_of else "still listed")
+    else:
+        parts.append(f"still open as of {as_of or '8:00 AM ET'}")
     whynow = " &middot; ".join(parts)
     return whynow[0].upper() + whynow[1:]
+
+
+def _first_seen_phrase(first_seen, now) -> str:
+    """ISO date → "Sep 4" ("Sep 4, 2025" in another year). '' for nothing
+    usable, or for today (a role first seen today is not resurfaced)."""
+    if not isinstance(first_seen, str) or not first_seen.strip():
+        return ""
+    try:
+        d = datetime.strptime(first_seen.strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return ""
+    today = now.date() if hasattr(now, "date") else now
+    if d >= today:
+        return ""
+    phrase = f"{d.strftime('%b')} {d.day}"
+    return phrase if d.year == today.year else f"{phrase}, {d.year}"
 
 
 def seat_edition(agent, ranked_all: list, used_ai: bool,

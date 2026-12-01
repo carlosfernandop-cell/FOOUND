@@ -925,7 +925,10 @@ def test_seclabels_follow_fit_order():
     tied_labeled = hr.assign_editorial_labels(tied)
     check("H14 ties stay stable",
           [s["company"] for s in tied_labeled] == ["First", "Second", "Third"]
-          and tied_labeled[0]["seclabel"] == "I'd start with First")
+          and [s["lead"] for s in tied_labeled] == [True, False, False])
+    # Quality review 2026-12-01: a tie is not a choice. No "I'd start with".
+    check("H14 a tie at the top is said, not resolved by input order",
+          all(s["seclabel"] == "I can't separate these three" and s["tied_at_top"] for s in tied_labeled))
 
 
 # ---------------------------------------------------------------------------
@@ -1538,7 +1541,9 @@ def test_r_h5_market_history_fields():
     check("R5 first_seen from prior", seat["first_seen"] == "2026-07-15")
     check("R5 resurfaced", seat["new_or_resurfaced"] == "resurfaced")
     check("R5 why_now for resurfaced has no 'first time'",
-          "Surfaced for the first time" not in seat["why_now"] and "still open" in seat["why_now"].lower())
+          "Surfaced for the first time" not in seat["why_now"]
+          and seat["why_now"].startswith("First seen Jul 15 &middot; no posting date given &middot; still listed as of ")
+          and "still open" not in seat["why_now"].lower(), seat["why_now"])
     check("R5 tier from job_alerts", seat["tier"] == "Worth considering")
     check("R5 lead label", seat["lead"] is True and seat["seclabel"] == "I'd start with Acme")
     check("R5 edition number 2", "Edition 002" in today_ed["html"])
@@ -2236,7 +2241,7 @@ def test_i_why_now_uses_the_real_clock():
     db = MemoryDb(); aid = _ready_agent(db, STRUCTURED, agent_no=1); db.add_job(aid, "first_edition")
     _runner(db, raw, score=_score_by_title({}, default=(70, "w", "p"))).run()
     wn = db.editions[0]["payload"]["seats"][0]["why_now"]
-    m = re.search(r"still open as of (\d{1,2}:\d{2} [AP]M E[DS]T)$", wn)
+    m = re.search(r"still listed as of (\d{1,2}:\d{2} [AP]M E[DS]T)$", wn)
     check("I why_now names the real Eastern clock", m is not None, wn)
     h = db.editions[0]["html"]
     colophon = re.search(r"Compiled (\d{1,2}:\d{2} [AP]M E[DS]T)", h)
@@ -2245,7 +2250,7 @@ def test_i_why_now_uses_the_real_clock():
     check("I public default unchanged", ja.why_now_text({"title": "x", "company": "y"}, False) == "Still open as of 8:00 AM ET")
     db2 = MemoryDb(); aid2 = _ready_agent(db2, STRUCTURED, agent_no=9); db2.add_job(aid2, "first_edition")
     _runner(db2, raw, score=_score_by_title({}, default=(70, "w", "p"))).run()
-    check("I non-001 why_now is UTC", re.search(r"still open as of \d{1,2}:\d{2} [AP]M UTC$", db2.editions[0]["payload"]["seats"][0]["why_now"]) is not None)
+    check("I non-001 why_now is UTC", re.search(r"still listed as of \d{1,2}:\d{2} [AP]M UTC$", db2.editions[0]["payload"]["seats"][0]["why_now"]) is not None)
 
 
 # ---------------------------------------------------------------------------
