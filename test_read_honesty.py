@@ -378,6 +378,123 @@ def test_f_operator_tail_drops_anything_outside_the_enums():
     check("F absent read_quality adds nothing", hr.operator_line(9, {}, "ai", "seats").endswith("outcome=seats"))
 
 
+# ---------------------------------------------------------------------------
+# B · board text when the posting page is a JavaScript shell
+# ---------------------------------------------------------------------------
+
+SHELL = ("<html><head><script>window.__app={}</script><style>.x{}</style></head>"
+         "<body><div id='root'></div>Duolingo Careers. Loading</body></html>")
+BOARD_HTML = "&lt;p&gt;You will lead the brand voice across " + "markets, campaigns and product. " * 20 + "&lt;/p&gt;"
+GH_LIST = "https://boards-api.greenhouse.io/v1/boards/duolingo/jobs"
+GH_JOB = "https://boards-api.greenhouse.io/v1/boards/duolingo/jobs/8442934002"
+DUO = "https://careers.duolingo.com/jobs/8442934002?gh_jid=8442934002"
+
+
+class _Get:
+    def __init__(self, ok=True, data=None, text=""):
+        self.ok, self.status_code, self._data, self.text = ok, 200 if ok else 500, data, text
+
+    def json(self):
+        return self._data
+
+
+def _board_world(routes):
+    """Route requests.get by URL; record every URL. No network."""
+    jal = _ja()
+    calls = []
+    saved = jal.requests.get
+    jal._BOARD_POSTINGS.clear()
+
+    def get(url, headers=None, timeout=None):
+        calls.append(url)
+        hit = routes.get(url)
+        if hit is None:
+            raise AssertionError(f"unexpected url {url}")
+        if isinstance(hit, Exception):
+            raise hit
+        return hit
+
+    jal.requests.get = get
+    return jal, calls, lambda: setattr(jal.requests, "get", saved)
+
+
+def _old_scrape(html_text):
+    import html as h, re as r
+    t = r.sub(r"<script.*?</script>", " ", html_text, flags=r.S | r.I)
+    t = r.sub(r"<style.*?</style>", " ", t, flags=r.S | r.I)
+    t = r.sub(r"<[^>]+>", " ", t)
+    t = h.unescape(t)
+    return r.sub(r"\s+", " ", t).strip()[:6000]
+
+
+def test_b_greenhouse_shell_reads_the_board_text():
+    gh = {"jobs": [{"id": 8442934002, "title": "Creative Director", "absolute_url": DUO, "location": {"name": "NY"}}]}
+    jal, calls, restore = _board_world({GH_LIST: _Get(data=gh), DUO: _Get(text=SHELL),
+                                        GH_JOB: _Get(data={"content": BOARD_HTML})})
+    try:
+        listed = jal.fetch_greenhouse("duolingo", "Duolingo")
+        jd = jal.fetch_jd_text(DUO)
+    finally:
+        restore()
+    check("B listed as before", listed[0]["url"] == DUO and set(listed[0]) == {"title", "location", "url", "company", "posted_at"})
+    check("B shell alone is short", hr.posting_evidence_class(_old_scrape(SHELL)) == "short")
+    check("B board text reaches the judge", jd.startswith("You will lead the brand voice") and "<" not in jd
+          and "&lt;" not in jd and hr.posting_evidence_class(jd) == "text", jd[:80])
+    check("B one extra call, to the board's own job", calls == [GH_LIST, DUO, GH_JOB], calls)
+
+
+def test_b_a_full_page_makes_no_extra_call_and_is_byte_identical():
+    page = "<html><body><h1>Creative Director</h1>" + "<p>Lead the studio &amp; the craft.</p>" * 30 + "</body></html>"
+    gh = {"jobs": [{"id": 8442934002, "title": "CD", "absolute_url": DUO, "location": {}}]}
+    jal, calls, restore = _board_world({GH_LIST: _Get(data=gh), DUO: _Get(text=page)})
+    try:
+        jal.fetch_greenhouse("duolingo", "Duolingo")
+        jd = jal.fetch_jd_text(DUO)
+    finally:
+        restore()
+    check("B same text as the old scrape", jd == _old_scrape(page))
+    check("B no board call", calls == [GH_LIST, DUO], calls)
+
+
+def test_b_unlisted_or_failing_board_keeps_the_page_and_never_raises():
+    other = "https://example.invalid/jobs/1"
+    gh = {"jobs": [{"id": 8442934002, "title": "CD", "absolute_url": DUO, "location": {}},
+                   {"id": "x1", "title": "CD", "absolute_url": "https://careers.duolingo.com/jobs/x1", "location": {}}]}
+    for fail in (_Get(ok=False), ConnectionError("down"), _Get(data={"content": None})):
+        jal, calls, restore = _board_world({GH_LIST: _Get(data=gh), DUO: _Get(text=SHELL),
+                                            GH_JOB: fail, other: _Get(text=SHELL)})
+        try:
+            jal.fetch_greenhouse("duolingo", "Duolingo")
+            jd = jal.fetch_jd_text(DUO)
+            jd_other = jal.fetch_jd_text(other)
+        finally:
+            restore()
+        check(f"B failure keeps the page ({type(fail).__name__})", jd == _old_scrape(SHELL), jd)
+        check("B unlisted role untouched", jd_other == _old_scrape(SHELL) and calls.count(other) == 1
+              and GH_JOB not in calls[calls.index(other):], calls)
+        check("B a non numeric id is never used", "https://careers.duolingo.com/jobs/x1" not in jal._BOARD_POSTINGS)
+
+
+def test_b_ashby_shell_uses_the_listed_description_without_a_call():
+    lst = "https://api.ashbyhq.com/posting-api/job-board/fixture"
+    url = "https://jobs.ashbyhq.com/fixture/abc"
+    plain = "Shape the product story. " * 30
+    ab = {"jobs": [{"id": "abc", "title": "Brand lead", "jobUrl": url, "location": "Berlin", "descriptionPlain": plain},
+                   {"id": "def", "title": "Design lead", "jobUrl": url + "2", "location": "Berlin",
+                    "descriptionHtml": "<p>Own the system &amp; " + "the craft. " * 40 + "</p>"}]}
+    jal, calls, restore = _board_world({lst: _Get(data=ab), url: _Get(text=SHELL), url + "2": _Get(ok=False)})
+    try:
+        listed = jal.fetch_ashby("fixture", "Fixture")
+        jd = jal.fetch_jd_text(url)
+        jd2 = jal.fetch_jd_text(url + "2")
+    finally:
+        restore()
+    check("B ashby listed as before", [j["url"] for j in listed] == [url, url + "2"])
+    check("B ashby plain used", jd == plain.strip() and hr.posting_evidence_class(jd) == "text")
+    check("B ashby html made readable", jd2.startswith("Own the system & the craft.") and "<" not in jd2, jd2[:60])
+    check("B no extra call", calls == [lst, url, url + "2"], calls)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0
