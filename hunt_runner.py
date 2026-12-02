@@ -1788,7 +1788,11 @@ def classify_brief_line(line, captured: str) -> str:
 # the status code family, the requests library's own timeout wording, or the
 # original loop's markers. No prompt, posting, title or provider body is kept.
 FIT_FAILURE_REASONS = ("http_4xx", "http_429", "http_5xx", "timeout",
+                       "truncated", "no_json", "invalid_json", "incomplete",
                        "unusable_reply", "error", "unreported")
+# What score_fit names when a reply held no usable judgment (2026-12-02).
+# "unusable_reply" remains for a report without a named reason.
+_UNUSABLE_RE = re.compile(r"unusable reply \((truncated|no_json|invalid_json|incomplete)\)")
 
 
 def classify_fit_failure(captured: str) -> str:
@@ -1800,6 +1804,9 @@ def classify_fit_failure(captured: str) -> str:
         return "http_429" if code == "429" else "http_4xx" if code.startswith("4") else "http_5xx"
     if "[Fit error]" in t:
         return "timeout" if "timed out" in t else "error"
+    named = _UNUSABLE_RE.findall(t)
+    if named:
+        return named[-1]          # the last attempt's reason is why the read failed
     if "unusable reply" in t:
         return "unusable_reply"
     return "unreported"
@@ -2238,7 +2245,7 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
     # Quality review 2026-12-01: what each failed read reported (an enum, from
     # the original loop's own stdout, which is classified and dropped) and
     # how much posting text each judgment had. Counts only; no text is kept.
-    read_quality = {"failed": {}, "posting": {}}
+    read_quality = {"failed": {}, "posting": {}, "failed_posting": {}}
 
     def counted(real_score):
         def counted_score(a, p, job, jd):
@@ -2265,6 +2272,8 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
                 model_reads["failed"] += 1
                 why = classify_fit_failure(buf.getvalue())
                 read_quality["failed"][why] = read_quality["failed"].get(why, 0) + 1
+                fp = read_quality["failed_posting"]
+                fp[posting] = fp.get(posting, 0) + 1
             else:
                 job["judged_on"] = today.isoformat()
             return out
@@ -2458,7 +2467,8 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
         "lead_research_status": lead_research_status,
         "intelligence": {"deep": deep_reason, "statline": brief_reason},
         "read_quality": {"failed": dict(sorted(read_quality["failed"].items())),
-                         "posting": dict(sorted(read_quality["posting"].items()))},
+                         "posting": dict(sorted(read_quality["posting"].items())),
+                         "failed_posting": dict(sorted(read_quality["failed_posting"].items()))},
         "read_budget": read_budget,
         "candidate_context": ctx.receipt(),
         "judgment_basis": basis,

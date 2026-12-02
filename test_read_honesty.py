@@ -176,6 +176,113 @@ def test_t_edition_and_payload_say_the_tie():
 # F · failed reads and posting evidence
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# U · unusable replies: recovered when a judgment is present, named when not
+# ---------------------------------------------------------------------------
+
+GOOD = '{"score": 72, "why": "Your platform pattern fits.", "pause": "Scope unclear."}'
+
+
+def test_u_reply_reader_table():
+    jal = _ja()
+    fr = jal._fit_reply
+    rows = [
+        (GOOD, "", (72, "")),
+        ("```json\n" + GOOD + "\n```", "", (72, "")),
+        ("Here is my assessment of the role.\n" + GOOD, "", (72, "")),
+        (GOOD + "\nNote: the posting {was thin}.", "", (72, "")),
+        ('{"score": 81, "why": "Brace in text {ok} here.", "pause": "p"}', "", (81, "")),
+        ('{"score": 150, "why": "w", "pause": "p"}', "", (100, "")),
+        ('{"score": "64", "why": "w", "pause": ""}', "", (64, "")),
+        ('I weigh the evidence first. {"score": 70, "why": "Your sys', "max_tokens", (None, "truncated")),
+        ("I cannot judge this posting: it is a JavaScript shell.", "end_turn", (None, "no_json")),
+        ('{"score": 70, "why": "unterminated', "end_turn", (None, "invalid_json")),
+        ('{"score": 70, "why": "", "pause": "p"}', "end_turn", (None, "incomplete")),
+        ('{"score": "high", "why": "w"}', "end_turn", (None, "incomplete")),
+        ('{"score": Infinity, "why": "w"}', "end_turn", (None, "incomplete")),
+        ('{"score": 70, "why": null, "pause": "p"}', "end_turn", (None, "incomplete")),
+        ('{"verdict": "fits", "why": "w"}', "end_turn", (None, "invalid_json")),
+        ("", "", (None, "no_json")),
+    ]
+    for text, stop, (want_score, want_reason) in rows:
+        score, why, pause, reason = fr(text, stop)
+        check(f"U {text[:30]!r}", (score, reason) == (want_score, want_reason), (score, reason))
+        check("U usable carries why", (reason == "") == bool(why))
+    check("U reasons closed", set(jal.FIT_UNUSABLE) <= set(hr.FIT_FAILURE_REASONS))
+
+
+def test_u_classifier_names_the_last_attempt():
+    c = hr.classify_fit_failure
+    check("U named", c("  [Fit attempt 1] unusable reply (truncated): 'RAW'") == "truncated")
+    check("U last attempt wins", c("  [Fit attempt 1] unusable reply (no_json): 'a'\n"
+                                   "  [Fit attempt 2] unusable reply (invalid_json): 'b'") == "invalid_json")
+    check("U legacy marker kept", c("  [Fit attempt 2] unusable reply: 'b'") == "unusable_reply")
+    check("U api still wins", c("  [Fit attempt 1] unusable reply (no_json): 'a'\n  [Fit API 529] x") == "http_5xx")
+
+
+class _Reply:
+    def __init__(self, text, stop="end_turn"):
+        self.ok, self.status_code, self.text = True, 200, ""
+        self._body = {"content": [{"type": "text", "text": text}], "stop_reason": stop}
+
+    def json(self):
+        return self._body
+
+
+def _score_with(replies):
+    jal = _ja()
+    agent = jal.load_agent_config("001")
+    sent = []
+    saved = (jal.requests.post, jal.ANTHROPIC_KEY)
+    queue = list(replies)
+    jal.requests.post = lambda *a, **k: sent.append(1) or queue.pop(0)
+    jal.ANTHROPIC_KEY = "offline-fixture"
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            out = jal.score_fit(agent, "PROFILE", {"title": "Design lead", "company": "Fixture Co",
+                                                   "location": "Berlin", "url": "u"}, "JD")
+    finally:
+        jal.requests.post, jal.ANTHROPIC_KEY = saved
+    return out, len(sent), buf.getvalue()
+
+
+def test_u_score_fit_recovers_a_judgment_wrapped_in_prose():
+    # The old greedy match ran from the first "{" to the last "}", so any
+    # braced aside after the object made the whole read unusable.
+    out, calls, printed = _score_with([_Reply("My read of this role.\n" + GOOD
+                                              + "\n(Scores above {70} mean a strong case.)")])
+    check("U recovered on the first call", out == (72, "Your platform pattern fits.", "Scope unclear.") and calls == 1, (out, calls))
+    check("U nothing reported", "unusable" not in printed, printed)
+
+
+def test_u_score_fit_names_why_both_attempts_failed():
+    out, calls, printed = _score_with([_Reply('{"score": 70, "why": "Your sys', "max_tokens"),
+                                       _Reply("Not enough posting text to judge.")])
+    check("U two attempts, as before", calls == 2 and out == (None, None, None), (out, calls))
+    check("U named per attempt", "unusable reply (truncated)" in printed and "unusable reply (no_json)" in printed, printed)
+    check("U classified as the last attempt", hr.classify_fit_failure(printed) == "no_json")
+    check("U reply text never printed (public Actions log)",
+          "Your sys" not in printed and "posting text" not in printed and "chars" in printed, printed)
+
+
+def test_u_failed_reads_carry_their_posting_class():
+    def scorer(_a, _p, job, _jd):
+        if job["title"].endswith("A"):
+            return 72, "why", "pause"
+        print("  [Fit attempt 1] unusable reply (truncated): 'RAW'")
+        print("  [Fit attempt 2] unusable reply (no_json): 'RAW'")
+        return None, None, None
+
+    fetch = lambda url: ("Responsibilities " * 40) if url.endswith("B") else "Enable JavaScript to run this app."
+    raw = [_role(x, url=f"https://x.invalid/{x}") for x in "ABC"]
+    p, _html, out, _logs = _hunt(raw, scorer, fetch_jd=fetch)
+    rq = p["read_quality"]
+    check("U failed named", rq["failed"] == {"no_json": 2}, rq)
+    check("U failed posting split", rq["failed_posting"] == {"short": 1, "text": 1}, rq)
+    check("U no raw text kept", "RAW" not in json.dumps(rq) and "'RAW'" not in out.split("[operator]")[-1])
+
+
 def test_f_classifier_table():
     c = hr.classify_fit_failure
     rows = [
