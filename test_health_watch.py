@@ -9,6 +9,9 @@ P   public output: agent numbers, counts and codes only, never addresses,
 R   run: one email on a problem, none when healthy or on a dry run; a database
     that cannot be read is reported and emailed; missing mail settings still
     turn the run red; exit codes 0 ok, 1 alert, 2 unreadable.
+F   fresh reads: the newest edition is an alert when more than a third of its
+    fresh reads failed (at least 3), judged on production's own history;
+    reasons reduce to the engine's closed enum; only counts are selected.
 """
 
 from __future__ import annotations
@@ -63,6 +66,8 @@ class FakeRequests:
         if path.startswith("editions?"):
             aid = path.split("agent_id=eq.", 1)[1].split("&", 1)[0]
             made = self.editions.get(aid)
+            if isinstance(made, dict):
+                return FakeResponse([made])
             return FakeResponse([{"created_at": made}] if made else [])
         if path.startswith("jobs?"):
             return FakeResponse(self.failed)
@@ -239,6 +244,85 @@ def test_r_mail_failure_is_reported_not_raised():
                   smtp_factory=Broken, out=lines.append)
     check("R still red", code == 1, code)
     check("R failure named by class", "alert email failed reason=OSError" in lines, lines)
+
+
+# F ---------------------------------------------------------------------------
+
+def _reads(attempted, failed, reasons=None, hours=9):
+    return {"created_at": ago(hours), "attempted": attempted, "failed": failed,
+            "reasons": reasons}
+
+
+def test_f_production_history_decides_the_line():
+    # (attempted, failed) from production editions; True where an alert is due.
+    rows = [((11, 11), True),    # 8 to 21 September: every read failed
+            ((13, 5), True),     # 7 September, agent 2, the day before
+            ((11, 6), True),     # 2 December, agent 1
+            ((24, 8), False),    # 1 December, agent 1: exactly a third
+            ((24, 7), False),    # 7 September, agent 1
+            ((9, 1), False), ((4, 0), False),
+            ((3, 2), False)]     # two of three is a share, not yet a pattern
+    for (tried, lost), want in rows:
+        r = hw.assess(agents((A1, 1, 900)), {A1: ago(9)}, [], NOW,
+                      latest_reads={A1: _reads(tried, lost)})
+        a = r.agents[0]
+        check(f"F {lost}/{tried}", a.reads_failing is want and (r.status == "alert") is want, (a, r.status))
+        check(f"F {lost}/{tried} cause", ("reads_failing" in r.causes) is want, r.causes)
+    r = hw.assess(agents((A1, 1, 900)), {A1: ago(9)}, [], NOW, latest_reads={A1: _reads(0, 0)})
+    check("F no reads is no claim", r.agents[0].reads is None and r.status == "ok", r.agents)
+
+
+def test_f_a_stale_edition_is_not_judged_twice():
+    r = hw.assess(agents((A1, 1, 900)), {A1: ago(40)}, [], NOW,
+                  latest_reads={A1: _reads(11, 11, hours=40)})
+    check("F stale wins", r.agents[0].stale and r.agents[0].reads is None and r.causes == ["silent"], r)
+
+
+def test_f_daily_off_still_judges_a_recent_edition():
+    r = hw.assess(agents((A1, 1, 900)), {A1: ago(9)}, [], NOW, daily_on=False,
+                  latest_reads={A1: _reads(11, 6)})
+    check("F daily off", r.status == "alert" and r.causes == ["reads_failing"], r)
+
+
+def test_f_reasons_are_closed_and_counts_only():
+    raw = {"unusable_reply": 6, SECRET_ERROR: 1, "no_json": "2", "truncated": True, "timeout": -3}
+    check("F enum", hw.read_reasons(raw) == {"no_json": 2, "other": 1, "unusable_reply": 6},
+          hw.read_reasons(raw))
+    check("F not a dict", hw.read_reasons("unusable_reply") == {} and hw.read_reasons(None) == {})
+    import hunt_runner
+    check("F every engine reason is known here", set(hunt_runner.FIT_FAILURE_REASONS) <= set(hw.READ_REASONS),
+          set(hunt_runner.FIT_FAILURE_REASONS) - set(hw.READ_REASONS))
+    check("F engine enum mirrored", set(hw.READ_REASONS) == {
+        "http_4xx", "http_429", "http_5xx", "timeout", "truncated", "no_json",
+        "invalid_json", "incomplete", "unusable_reply", "error", "unreported"})
+
+
+def test_f_run_alerts_once_with_named_reasons_and_nothing_private():
+    eds = {A1: _reads(11, 6, {"unusable_reply": 6, SECRET_ERROR: 1}), A2: _reads(4, 0, {})}
+    code, lines, sent, fake = _run(agents((A1, 1, 900), (A2, 2, 900)), eds, [])
+    check("F exit 1", code == 1, code)
+    check("F one email", len(sent) == 1, sent)
+    msg = sent[0][2]
+    check("F subject", "FOOUND health: 6 of 11 fresh reads failed in the newest editions" in msg, msg)
+    check("F body names counts and reasons", "6 of 11 fresh reads failed in its newest edition (1 other, 6 unusable_reply)" in msg, msg)
+    check("F cause", "never judged" in msg, msg)
+    text = "\n".join(lines)
+    check("F log line", "agent=1 hours_since_edition=9.0 failed_24h=0 stale=no reads_failed=6/11 "
+          "read_reasons=other:1,unusable_reply:6" in text, text)
+    check("F summary", "reads_failing=1" in lines[0], lines[0])
+    body = msg.split("\n\n", 1)[1]
+    for leak in ("@", "sk-ant", "SECRET", A1, A2, "person"):
+        check(f"F no {leak!r}", leak not in text and leak not in body)
+    eds_urls = [u for u in fake.urls if "/rest/v1/editions?" in u]
+    check("F selects counts and enum keys only", eds_urls and all(
+        "select=created_at,attempted:payload->counts->model_reads_attempted,"
+        "failed:payload->counts->model_reads_failed,reasons:payload->read_quality->failed&" in u
+        for u in eds_urls), eds_urls)
+
+
+def test_f_older_payloads_without_counts_stay_ok():
+    code, lines, sent, _ = _run(agents((A1, 1, 900)), {A1: {"created_at": ago(9)}}, [])
+    check("F older payload ok", code == 0 and sent == [] and "reads_failed=none" in lines[1], lines)
 
 
 def main():
