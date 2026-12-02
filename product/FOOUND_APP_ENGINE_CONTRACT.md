@@ -273,13 +273,27 @@ remembered judgments, retries or the deep look.*
   reached the judge as posting text) or `none` (the judge was told to work
   from title and company). Observability only.
 - **Failed reads are named, never quoted.** `payload.read_quality` is
-  `{failed: {reason: n}, posting: {class: n}}`. Reasons are a closed enum
-  (`http_4xx`, `http_429`, `http_5xx`, `timeout`, `unusable_reply`,
+  `{failed: {reason: n}, posting: {class: n}, failed_posting: {class: n}}`.
+  Reasons are a closed enum (`http_4xx`, `http_429`, `http_5xx`, `timeout`,
+  `truncated`, `no_json`, `invalid_json`, `incomplete`, `unusable_reply`,
   `error`, `unreported`) taken from the original loop's own report, which
-  is classified and dropped. No prompt, posting, title, URL or provider
-  body is kept, and no call is made to classify. The operator line ends
-  with `read_failed=…` and `posting=…` as enum counts. `counts` keeps its
+  is classified and dropped. For a reply with no usable judgment the reason
+  is the last attempt's: `truncated` (the model ran out of room before a
+  usable object), `no_json` (no object at all), `invalid_json` (no
+  complete object carrying a score), `incomplete` (an object with a score
+  but no usable score value or no why). `unusable_reply` remains for a
+  report without a named reason. `failed_posting` counts the posting
+  evidence class of the reads that failed, so a cause can be told apart
+  from thin postings. No prompt, posting, title, URL or provider body is
+  kept, and no call is made to classify. The operator line ends with
+  `read_failed=…` and `posting=…` as enum counts. `counts` keeps its
   existing keys.
+- **A judgment the model made is not discarded for its wrapping.** The
+  fit reader takes the first complete JSON object that carries a score,
+  so prose or code fences around it, or braced text after it, no longer
+  lose the read. It never repairs a broken object and never invents a
+  field: a missing or empty why is still a failed read. Scores, thresholds,
+  prompts, model, token budget and the two attempt limit are unchanged.
 - **App requirement.** Where the app labels the first seat itself, it
   should render the payload's `seclabel` (or honour `tied_at_top`) so a tie
   is not announced as a choice. The app may show `posting_evidence` when
