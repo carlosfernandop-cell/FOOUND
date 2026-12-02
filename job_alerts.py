@@ -1070,6 +1070,42 @@ def working_brief_block(agent) -> str:
               "named, not silently resolved.\n\n")
 
 
+_FIT_DECODER = json.JSONDecoder()
+FIT_UNUSABLE = ("truncated", "no_json", "invalid_json", "incomplete")
+
+
+def _fit_reply(text: str, stop_reason: str = ""):
+    """One fit reply -> (score, why, pause, reason). reason is "" when the
+    reply holds a usable judgment, else one of FIT_UNUSABLE. Reads the first
+    complete JSON object that carries a score, so prose or code fences around
+    it no longer discard a judgment the model made. Never repairs a broken
+    object and never invents a field: a missing why is still unusable."""
+    t = text or ""
+    starts = [m.start() for m in re.finditer(r"\{", t)]
+    saw_score = False
+    for i in starts:
+        try:
+            obj, _end = _FIT_DECODER.raw_decode(t, i)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or "score" not in obj:
+            continue
+        saw_score = True
+        try:
+            score = max(0, min(100, int(obj["score"])))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        why = _cut(str(obj.get("why") or ""), 220)
+        pause = _cut(str(obj.get("pause") or ""), 160)
+        if why.strip():
+            return score, why, pause, ""
+    if stop_reason == "max_tokens":
+        return None, None, None, "truncated"
+    if not starts:
+        return None, None, None, "no_json"
+    return None, None, None, "incomplete" if saw_score else "invalid_json"
+
+
 def score_fit(agent, profile: str, job: dict, jd_text: str):
     """Ask Claude to argue one role for this candidate: score + the case for,
     and the honest case against. Returns (score, why, pause) or (None, None, None)."""
@@ -1114,19 +1150,14 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
             if not r.ok:
                 print(f"  [Fit API {r.status_code}] {r.text[:150]}")
                 return None, None, None
-            text = "".join(b.get("text", "") for b in r.json().get("content", []))
-            m = re.search(r'\{.*"score".*\}', text, re.S)
-            if m:
-                try:
-                    data = json.loads(m.group(0))
-                    score = max(0, min(100, int(data["score"])))
-                    why = _cut(str(data.get("why", "")), 220)
-                    pause = _cut(str(data.get("pause", "")), 160)
-                    if why:
-                        return score, why, pause
-                except Exception:
-                    pass
-            print(f"  [Fit attempt {attempt}] unusable reply: {text[:100]!r}")
+            body = r.json()
+            text = "".join(b.get("text", "") for b in body.get("content", []))
+            score, why, pause, reason = _fit_reply(text, str(body.get("stop_reason") or ""))
+            if not reason:
+                return score, why, pause
+            # Length, never text: the reply speaks to the client about their
+            # private Brief, and this line reaches the public Actions log.
+            print(f"  [Fit attempt {attempt}] unusable reply ({reason}): {len(text)} chars")
         return None, None, None
     except Exception as e:
         print(f"  [Fit error] {job['title']}: {e}")
