@@ -176,6 +176,101 @@ def test_t_edition_and_payload_say_the_tie():
 # F · failed reads and posting evidence
 # ---------------------------------------------------------------------------
 
+def test_f_classifier_table():
+    c = hr.classify_fit_failure
+    rows = [
+        ('  [Fit API 400] {"error": "RAWBODY"}', "http_4xx"),
+        ("  [Fit API 401] {}", "http_4xx"),
+        ("  [Fit API 429] {}", "http_429"),
+        ("  [Fit API 500] {}", "http_5xx"),
+        ("  [Fit API 529] overloaded", "http_5xx"),
+        ("  [Fit error] Role X: HTTPSConnectionPool(host='h', port=443): Read timed out. (read timeout=60)", "timeout"),
+        ("  [Fit error] Role X: 'score'", "error"),
+        ("  [Fit attempt 1] unusable reply: 'x'\n  [Fit attempt 2] unusable reply: 'y'", "unusable_reply"),
+        ("  [Fit attempt 1] unusable reply: 'x'\n  [Fit API 529] overloaded", "http_5xx"),
+        ("", "unreported"),
+    ]
+    for text, want in rows:
+        check(f"F {want}", c(text) == want, c(text))
+    check("F enum closed", set(want for _t, want in rows) <= set(hr.FIT_FAILURE_REASONS))
+    e = hr.posting_evidence_class
+    check("F posting none", e("") == "none" and e("   \n ") == "none" and e(None) == "none")
+    check("F posting short", e("You need to enable JavaScript to run this app.") == "short")
+    check("F posting text", e("Responsibilities " * 40) == "text")
+
+
+def test_f_partial_failures_are_named_without_text_or_calls():
+    calls = []
+
+    def scorer(_a, _p, job, jd):
+        calls.append(job["title"])
+        tag = job["title"][-1]
+        if tag == "A":
+            return 72, "why RAWWHY", "pause"
+        if tag == "B":
+            print('  [Fit API 429] {"error": {"message": "RAWBODY rate"}}')
+        elif tag == "C":
+            print(f"  [Fit error] {job['title']}: HTTPSConnectionPool(host='secret.invalid'): Read timed out.")
+        else:
+            print("  [Fit attempt 1] unusable reply: 'RAWREPLY'")
+            print("  [Fit attempt 2] unusable reply: 'RAWREPLY'")
+        return None, None, None
+
+    raw = [_role(x) for x in "ABCD"]
+    probes = []
+    p, html_doc, out, logs = _hunt(raw, scorer, probe=lambda: probes.append(1) or "all_model_reads_failed")
+    check("F one read per role, no retry added", sorted(calls) == sorted(r["title"] for r in raw))
+    check("F no probe on a partial day", probes == [])
+    check("F counts keys unchanged (the exact-dict test elsewhere still holds)",
+          not any(k.startswith(("read_", "posting")) for k in p["counts"]), sorted(p["counts"]))
+    check("F counts as before", p["counts"]["model_reads_attempted"] == 4 and p["counts"]["model_reads_failed"] == 3)
+    check("F classes", p["read_quality"]["failed"] == {"http_429": 1, "timeout": 1, "unusable_reply": 1}, p["read_quality"])
+    line = [ln for ln in out.splitlines() if ln.startswith("[operator]")][0]
+    check("F operator line names them last", line.endswith(" read_failed=http_429:1,timeout:1,unusable_reply:1 posting=none:4"), line)
+    blob = out + "\n" + logs + "\n" + json.dumps(p["read_quality"]) + json.dumps(p["counts"])
+    check("F nothing captured leaks", not any(x in blob for x in ("RAWBODY", "RAWREPLY", "RAWWHY", "secret.invalid",
+                                                                    "Creative Director", "CoB", "x.invalid")))
+
+
+def test_f_all_reads_failed_still_probes_once_and_names_classes():
+    probes = []
+
+    def scorer(_a, _p, _job, _jd):
+        print("  [Fit API 400] {}")
+        return None, None, None
+
+    p, _h, out, _l = _hunt([_role("A"), _role("B")], scorer, probe=lambda: probes.append(1) or "all_model_reads_failed")
+    check("F existing probe behaviour kept", probes == [1] and p["engine_reason"] == "all_model_reads_failed")
+    check("F classes on an unavailable day", p["read_quality"]["failed"] == {"http_4xx": 2})
+    check("F unavailable operator line carries them", "read_failed=http_4xx:2" in out, out)
+
+
+def test_f_posting_evidence_is_counted_and_never_changes_the_input():
+    pages = {"https://x.invalid/A": "", "https://x.invalid/B": "You need to enable JavaScript to run this app.",
+             "https://x.invalid/C": "About the role. " * 40}
+    seen = {}
+
+    def scorer(_a, _p, job, jd):
+        seen[job["title"]] = jd
+        return 70, "w", "p"
+
+    raw = [_role("A"), _role("B"), _role("C")]
+    p, _h, out, _l = _hunt(raw, scorer, fetch_jd=lambda u: pages[u])
+    check("F the judge receives exactly what was fetched", [seen[r["title"]] for r in raw] == [pages[r["url"]] for r in raw])
+    check("F posting counts", p["read_quality"]["posting"] == {"none": 1, "short": 1, "text": 1}, p["read_quality"])
+    by = {s["company"]: s["posting_evidence"] for s in p["seats"]}
+    check("F per seat", by == {"CoA": "none", "CoB": "short", "CoC": "text"}, by)
+    check("F evidence hash rule unchanged", [bool(s["evidence_hash"]) for s in sorted(p["seats"], key=lambda s: s["company"])]
+          == [False, True, True])
+
+
+def test_f_operator_tail_drops_anything_outside_the_enums():
+    line = hr.operator_line(9, {}, "ai", "seats", read_quality={"failed": {"http_429": 2, "Secret Role": 1, "error": True},
+                                                                "posting": {"none": 1, "<b>": 3}})
+    check("F only enums and ints", line.endswith(" read_failed=http_429:2 posting=none:1"), line)
+    check("F absent read_quality adds nothing", hr.operator_line(9, {}, "ai", "seats").endswith("outcome=seats"))
+
+
 # ---------------------------------------------------------------------------
 # B · board text when the posting page is a JavaScript shell
 # ---------------------------------------------------------------------------
@@ -291,101 +386,6 @@ def test_b_ashby_shell_uses_the_listed_description_without_a_call():
     check("B ashby plain used", jd == plain.strip() and hr.posting_evidence_class(jd) == "text")
     check("B ashby html made readable", jd2.startswith("Own the system & the craft.") and "<" not in jd2, jd2[:60])
     check("B no extra call", calls == [lst, url, url + "2"], calls)
-
-
-def test_f_classifier_table():
-    c = hr.classify_fit_failure
-    rows = [
-        ('  [Fit API 400] {"error": "RAWBODY"}', "http_4xx"),
-        ("  [Fit API 401] {}", "http_4xx"),
-        ("  [Fit API 429] {}", "http_429"),
-        ("  [Fit API 500] {}", "http_5xx"),
-        ("  [Fit API 529] overloaded", "http_5xx"),
-        ("  [Fit error] Role X: HTTPSConnectionPool(host='h', port=443): Read timed out. (read timeout=60)", "timeout"),
-        ("  [Fit error] Role X: 'score'", "error"),
-        ("  [Fit attempt 1] unusable reply: 'x'\n  [Fit attempt 2] unusable reply: 'y'", "unusable_reply"),
-        ("  [Fit attempt 1] unusable reply: 'x'\n  [Fit API 529] overloaded", "http_5xx"),
-        ("", "unreported"),
-    ]
-    for text, want in rows:
-        check(f"F {want}", c(text) == want, c(text))
-    check("F enum closed", set(want for _t, want in rows) <= set(hr.FIT_FAILURE_REASONS))
-    e = hr.posting_evidence_class
-    check("F posting none", e("") == "none" and e("   \n ") == "none" and e(None) == "none")
-    check("F posting short", e("You need to enable JavaScript to run this app.") == "short")
-    check("F posting text", e("Responsibilities " * 40) == "text")
-
-
-def test_f_partial_failures_are_named_without_text_or_calls():
-    calls = []
-
-    def scorer(_a, _p, job, jd):
-        calls.append(job["title"])
-        tag = job["title"][-1]
-        if tag == "A":
-            return 72, "why RAWWHY", "pause"
-        if tag == "B":
-            print('  [Fit API 429] {"error": {"message": "RAWBODY rate"}}')
-        elif tag == "C":
-            print(f"  [Fit error] {job['title']}: HTTPSConnectionPool(host='secret.invalid'): Read timed out.")
-        else:
-            print("  [Fit attempt 1] unusable reply: 'RAWREPLY'")
-            print("  [Fit attempt 2] unusable reply: 'RAWREPLY'")
-        return None, None, None
-
-    raw = [_role(x) for x in "ABCD"]
-    probes = []
-    p, html_doc, out, logs = _hunt(raw, scorer, probe=lambda: probes.append(1) or "all_model_reads_failed")
-    check("F one read per role, no retry added", sorted(calls) == sorted(r["title"] for r in raw))
-    check("F no probe on a partial day", probes == [])
-    check("F counts keys unchanged (the exact-dict test elsewhere still holds)",
-          not any(k.startswith(("read_", "posting")) for k in p["counts"]), sorted(p["counts"]))
-    check("F counts as before", p["counts"]["model_reads_attempted"] == 4 and p["counts"]["model_reads_failed"] == 3)
-    check("F classes", p["read_quality"]["failed"] == {"http_429": 1, "timeout": 1, "unusable_reply": 1}, p["read_quality"])
-    line = [ln for ln in out.splitlines() if ln.startswith("[operator]")][0]
-    check("F operator line names them last", line.endswith(" read_failed=http_429:1,timeout:1,unusable_reply:1 posting=none:4"), line)
-    blob = out + "\n" + logs + "\n" + json.dumps(p["read_quality"]) + json.dumps(p["counts"])
-    check("F nothing captured leaks", not any(x in blob for x in ("RAWBODY", "RAWREPLY", "RAWWHY", "secret.invalid",
-                                                                    "Creative Director", "CoB", "x.invalid")))
-
-
-def test_f_all_reads_failed_still_probes_once_and_names_classes():
-    probes = []
-
-    def scorer(_a, _p, _job, _jd):
-        print("  [Fit API 400] {}")
-        return None, None, None
-
-    p, _h, out, _l = _hunt([_role("A"), _role("B")], scorer, probe=lambda: probes.append(1) or "all_model_reads_failed")
-    check("F existing probe behaviour kept", probes == [1] and p["engine_reason"] == "all_model_reads_failed")
-    check("F classes on an unavailable day", p["read_quality"]["failed"] == {"http_4xx": 2})
-    check("F unavailable operator line carries them", "read_failed=http_4xx:2" in out, out)
-
-
-def test_f_posting_evidence_is_counted_and_never_changes_the_input():
-    pages = {"https://x.invalid/A": "", "https://x.invalid/B": "You need to enable JavaScript to run this app.",
-             "https://x.invalid/C": "About the role. " * 40}
-    seen = {}
-
-    def scorer(_a, _p, job, jd):
-        seen[job["title"]] = jd
-        return 70, "w", "p"
-
-    raw = [_role("A"), _role("B"), _role("C")]
-    p, _h, out, _l = _hunt(raw, scorer, fetch_jd=lambda u: pages[u])
-    check("F the judge receives exactly what was fetched", [seen[r["title"]] for r in raw] == [pages[r["url"]] for r in raw])
-    check("F posting counts", p["read_quality"]["posting"] == {"none": 1, "short": 1, "text": 1}, p["read_quality"])
-    by = {s["company"]: s["posting_evidence"] for s in p["seats"]}
-    check("F per seat", by == {"CoA": "none", "CoB": "short", "CoC": "text"}, by)
-    check("F evidence hash rule unchanged", [bool(s["evidence_hash"]) for s in sorted(p["seats"], key=lambda s: s["company"])]
-          == [False, True, True])
-
-
-def test_f_operator_tail_drops_anything_outside_the_enums():
-    line = hr.operator_line(9, {}, "ai", "seats", read_quality={"failed": {"http_429": 2, "Secret Role": 1, "error": True},
-                                                                "posting": {"none": 1, "<b>": 3}})
-    check("F only enums and ints", line.endswith(" read_failed=http_429:2 posting=none:1"), line)
-    check("F absent read_quality adds nothing", hr.operator_line(9, {}, "ai", "seats").endswith("outcome=seats"))
 
 
 def main():
