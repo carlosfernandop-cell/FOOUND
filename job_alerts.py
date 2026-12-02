@@ -234,6 +234,17 @@ def add_to_notion(job: dict) -> bool:
 # Company scrapers
 # ======================================================================
 
+# Posting text from the board itself when the page is a shell (2026-12-02).
+# Greenhouse and Ashby boards shown on a company's own careers site render the
+# posting with JavaScript, so a page scrape reaches the judge as a few words of
+# navigation: both Duolingo seats on 2 December were judged on that. The same
+# public APIs that listed the role serve its posting as text. fetch_jd_text
+# uses them only when the page gives less than JD_THIN_CHARS readable
+# characters, and only for roles these fetchers listed in this run.
+JD_THIN_CHARS = 300                   # hunt_runner.POSTING_SHORT_CHARS
+_BOARD_POSTINGS: dict = {}            # role url -> ("greenhouse", slug, id) | ("ashby", text)
+
+
 def fetch_greenhouse(slug: str, company_label: str) -> list:
     """Greenhouse ATS public API."""
     jobs = []
@@ -244,6 +255,9 @@ def fetch_greenhouse(slug: str, company_label: str) -> list:
         )
         if r.ok:
             for j in r.json().get("jobs", []):
+                gid = str(j.get("id") or "")
+                if gid.isdigit() and j.get("absolute_url"):
+                    _BOARD_POSTINGS[j["absolute_url"]] = ("greenhouse", slug, gid)
                 jobs.append({
                     "title":     j.get("title", ""),
                     "location":  (j.get("location") or {}).get("name", ""),
@@ -273,10 +287,16 @@ def fetch_ashby(slug: str, company_label: str) -> list:
                     loc += ", " + ", ".join(
                         s.get("location", "") for s in secondary if isinstance(s, dict)
                     )
+                url = j.get("jobUrl", "") or f"https://jobs.ashbyhq.com/{slug}/{j.get('id', '')}"
+                plain = j.get("descriptionPlain") or ""
+                if not (isinstance(plain, str) and plain.strip()) and isinstance(j.get("descriptionHtml"), str):
+                    plain = _readable(j["descriptionHtml"])
+                if isinstance(plain, str) and plain.strip():
+                    _BOARD_POSTINGS[url] = ("ashby", plain)
                 jobs.append({
                     "title":     j.get("title", ""),
                     "location":  loc if isinstance(loc, str) else ", ".join(loc),
-                    "url":       j.get("jobUrl", "") or f"https://jobs.ashbyhq.com/{slug}/{j.get('id', '')}",
+                    "url":       url,
                     "company":   company_label,
                     "posted_at": parse_iso(j.get("publishedAt", "")),
                 })
@@ -971,21 +991,51 @@ CLAUDE_MODEL  = "claude-sonnet-5"
 MAX_JD_CHARS  = 6000
 MAX_CANDIDATES_TO_SCORE = 25
 
-def fetch_jd_text(url: str) -> str:
-    """Best-effort: fetch a job posting page and strip it to readable text."""
+def _readable(t: str) -> str:
+    """HTML to readable text: scripts, styles and tags dropped, entities decoded."""
+    t = re.sub(r"<script.*?</script>", " ", t, flags=re.S | re.I)
+    t = re.sub(r"<style.*?</style>", " ", t, flags=re.S | re.I)
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = _html.unescape(t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _board_text(url: str) -> str:
+    """The posting as the board's own API serves it, or "" (never raises)."""
+    hint = _BOARD_POSTINGS.get(url)
+    if not hint:
+        return ""
+    if hint[0] == "ashby":
+        return re.sub(r"\s+", " ", hint[1]).strip()
+    _kind, slug, gid = hint
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = requests.get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs/{gid}",
+                         headers=HEADERS, timeout=15)
         if not r.ok:
             return ""
-        t = r.text
-        t = re.sub(r"<script.*?</script>", " ", t, flags=re.S | re.I)
-        t = re.sub(r"<style.*?</style>", " ", t, flags=re.S | re.I)
-        t = re.sub(r"<[^>]+>", " ", t)
-        t = _html.unescape(t)
-        t = re.sub(r"\s+", " ", t).strip()
-        return t[:MAX_JD_CHARS]
+        content = r.json().get("content") or ""
+        # Greenhouse sends the posting as entity-escaped HTML.
+        return _readable(_html.unescape(content)) if isinstance(content, str) else ""
     except Exception:
         return ""
+
+
+def fetch_jd_text(url: str) -> str:
+    """Best-effort: fetch a job posting page and strip it to readable text.
+    When the page is a shell and the role came from a Greenhouse or Ashby
+    board in this run, the board's own text is used if it says more."""
+    text = ""
+    try:
+        r = requests.get(url, headers=HEADERS, timeout=15)
+        if r.ok:
+            text = _readable(r.text)[:MAX_JD_CHARS]
+    except Exception:
+        text = ""
+    if len(text) < JD_THIN_CHARS and url in _BOARD_POSTINGS:
+        better = _board_text(url)
+        if len(better) > len(text):
+            return better[:MAX_JD_CHARS]
+    return text
 
 def load_profile(agent) -> str:
     try:
