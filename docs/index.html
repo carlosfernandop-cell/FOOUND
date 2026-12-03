@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light only">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="FOOUND is your personal career agent. Tell it about your experience and what you want next. Every day it brings back only the roles worth your time, and tells you why.">
   <title>FOOUND</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13'/%3E%3C/svg%3E">
@@ -287,52 +287,71 @@
     .example-link { margin-top:30px; }
     @media (max-width:1000px) { .steps-list { grid-template-columns:1fr; gap:40px; } }
     @media (max-width:640px) { .hero-subject { font-size:clamp(26px,8vw,36px); } .hero-bottom { display:block; } .hero-explain { margin-bottom:28px; } }
+
+    /* R, chosen by Carlos on 2 December: extreme restraint. Two sizes, no lines, one dot one title,
+       everything else in the credits. Six palettes; a solid dot means FOOUND whatever the colour. */
+    :root { --paper:#D3C6B5; --ink:#111111; --dot:#111111; }
+    body { background:var(--paper); color:var(--ink); transition:background .24s ease, color .24s ease; }
+    .r { min-height:100svh; display:flex; flex-direction:column; padding:clamp(28px,3vw,40px) clamp(20px,2.6vw,34px) 26px; box-sizing:border-box; }
+    .r-big { margin:0; font:500 clamp(56px,8.4vw,116px)/1 var(--display); letter-spacing:-.045em; }
+    .r .lockup.r-big { gap:.24em; width:auto; font-size:clamp(56px,8.4vw,116px); }
+    .r .living-dot { width:.86em; height:.86em; background:var(--dot); transform:none; }
+    .r-credits { margin-top:auto; padding-top:64px; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:18px 20px; align-items:end; }
+    .r-s { margin:0; font:500 12px/1.35 var(--display); letter-spacing:0; text-transform:none; }
+    .r-s a:hover, .r-pal button:hover { opacity:.7; }
+    .r-wide { grid-column:span 2; }
+    .r-right { text-align:right; justify-self:end; }
+    .r-u { border-bottom:1px solid currentColor; }
+    .r-k { display:inline-block; width:.75em; height:.75em; border-radius:50%; border:1.5px solid currentColor; box-sizing:border-box; vertical-align:-.08em; margin-right:.3em; }
+    .r-k--solid { background:var(--dot); border-color:var(--dot); }
+    .r-pal { display:flex; flex-wrap:wrap; gap:2px 14px; margin-top:4px; }
+    .r-pal button { all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:5px; min-height:24px; }
+    .r-pal button:focus-visible { outline:1px solid currentColor; outline-offset:3px; }
+    .r-pal u { text-decoration:none; width:9px; height:9px; border-radius:50%; border:1.5px solid currentColor; box-sizing:border-box; transition:background .24s ease; }
+    .r-pal [aria-checked="true"] u { background:currentColor; }
+    .r .review-tools { display:flex; gap:14px; }
+    .r .review-tools .quiet-action { font:inherit; padding:0; min-height:24px; color:inherit; }
+    @media (max-width:760px) {
+      .r-big, .r .lockup.r-big { font-size:clamp(44px,12vw,64px); }
+      .r-credits { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .r-wide { grid-column:1 / -1; }
+      .r-credits > span { display:none; }
+      .r-right { justify-self:start; text-align:left; }
+    }
+    @media (prefers-reduced-motion:reduce) { body, .r-pal u { transition:none; } }
   </style>
 </head>
 <body>
   <a class="motion-skip micro" href="#motion">Motion controls</a>
-  <header class="masthead">
-    <span class="micro masthead-brand">FOOUND</span>
-    <a class="quiet-action micro" href="https://app.foound.ai/">Sign in <span aria-hidden="true">→</span></a>
-  </header>
-  <main>
-    <section class="hero" aria-labelledby="brand-name">
-      <div class="lockup" id="brand-lockup">
+  <main class="r">
+    <div class="r-lines">
+      <div class="lockup r-big" id="brand-lockup">
         <button class="living-dot" id="living-dot" type="button" aria-label="Replay FOOUND’s presence">
           <span class="eye-pair" aria-hidden="true"><span class="eye"></span><span class="eye"></span></span>
         </button>
         <h1 id="brand-name" aria-label="FOOUND" style="font:inherit;letter-spacing:inherit"><span class="brand-word" aria-hidden="true">FO<span class="second-o"><span>O</span></span>UND</span></h1>
       </div>
-      <p class="hero-subject">Your personal career agent.</p>
-      <div class="hero-bottom">
-        <p class="hero-explain">Tell it about your experience and what you want next. Every day it brings back only the roles worth your time, and tells you why.</p>
-        <div class="hero-action">
-          <a class="verb hero-cta" href="https://app.foound.ai/">FOOUND for me <span aria-hidden="true">→</span></a>
-          <p class="voice">By invitation. The search begins only when you approve your Brief.</p>
+      <p class="r-big r-plain">Your career agent.</p>
+    </div>
+    <footer class="r-credits">
+      <p class="r-s r-wide">Tell it about your experience and what you want next. Every day it reads thousands of new postings and brings back only the roles worth your time, and tells you why. Nothing is searched until you approve your Brief.</p>
+      <p class="r-s"><span class="r-k r-k--solid" aria-hidden="true"></span>FOOUND, worth your time<br><span class="r-k" aria-hidden="true"></span>found, not for you</p>
+      <p class="r-s">By invitation<br><a class="r-u" href="https://app.foound.ai/">FOOUND for me →</a></p>
+      <p class="r-s r-right"><a href="https://app.foound.ai/">Sign in</a><br><a href="mara-at-work.html">See an example</a></p>
+      <div class="r-s r-wide">Colour · <span id="palette-name">Rattan</span>
+        <div class="r-pal" role="radiogroup" aria-label="Colour">
+          <button type="button" role="radio" aria-checked="true" data-palette="Rattan"><u></u>Rattan</button>
+          <button type="button" role="radio" aria-checked="false" data-palette="Paper"><u></u>Paper</button>
+          <button type="button" role="radio" aria-checked="false" data-palette="Signal"><u></u>Signal</button>
+          <button type="button" role="radio" aria-checked="false" data-palette="Klein"><u></u>Klein</button>
+          <button type="button" role="radio" aria-checked="false" data-palette="Oxblood"><u></u>Oxblood</button>
+          <button type="button" role="radio" aria-checked="false" data-palette="Granite"><u></u>Granite</button>
         </div>
       </div>
-    </section>
-    <section class="section steps" aria-labelledby="how-title">
-      <h2 class="micro steps-title" id="how-title">How it works</h2>
-      <ol class="steps-list">
-        <li><p class="step-title"><span class="principle-dot" aria-hidden="true"></span>Tell it about you.</p><p class="step-copy">Your CV and a few lines on what you want next. FOOUND shows you what it understood, and you correct it.</p></li>
-        <li><p class="step-title"><span class="principle-dot" aria-hidden="true"></span>Approve your Brief.</p><p class="step-copy">FOOUND turns that into a Brief: the roles, places and companies it will look for. Nothing is searched until you approve it.</p></li>
-        <li><p class="step-title"><span class="principle-dot" aria-hidden="true"></span>See what it found.</p><p class="step-copy">Every day it reads thousands of new postings and brings back only the roles worth your time, with the case for and against each one.</p></li>
-      </ol>
-    </section>
-    <section class="closing" aria-label="Begin with FOOUND">
-      <p class="closing-line">Your next chapter has an agent.</p>
-      <a class="verb" href="https://app.foound.ai/">FOOUND for me <span aria-hidden="true">→</span></a>
-      <p class="voice">By invitation. Sign in with the email address your invitation was sent to.</p>
-      <p class="example-link"><a class="quiet-action micro" href="mara-at-work.html">See an example <span aria-hidden="true">→</span></a></p>
-    </section>
+      <span></span><span></span>
+      <div class="r-s r-right review-tools" aria-label="Motion controls"><button id="replay" class="quiet-action" type="button">Replay the dot</button><button id="motion" class="quiet-action" type="button" aria-pressed="true">Motion on</button></div>
+    </footer>
   </main>
-  <footer class="motion-footer">
-    <div class="review-tools micro" aria-label="Motion controls">
-      <button id="replay" class="quiet-action" type="button">Replay the dot</button>
-      <button id="motion" class="quiet-action" type="button" aria-pressed="true">Motion on</button>
-    </div>
-  </footer>
   <p id="motion-status" class="sr-only" role="status" aria-live="polite"></p>
   <script>
   (() => {
@@ -666,6 +685,27 @@
         }
       }};
     }
+  })();
+  </script>
+  <script>
+  (() => {
+    'use strict';
+    // Six palettes: ground, text, dot. Each keeps text and dots at 3 to 1 or better on its ground.
+    const P = { Rattan:['#D3C6B5','#111111','#111111'], Paper:['#FFFFFF','#000000','#000000'], Signal:['#F1ECE4','#111111','#E5420E'],
+      Klein:['#1F2BD6','#FFFFFF','#FFFFFF'], Oxblood:['#E8D3CB','#5B1616','#5B1616'], Granite:['#1C1C1A','#EDE8DF','#FF5B1F'] };
+    const root = document.documentElement, label = document.getElementById('palette-name');
+    const buttons = [...document.querySelectorAll('[data-palette]')];
+    function apply(key) {
+      const p = P[key] || P.Rattan;
+      root.style.setProperty('--paper', p[0]); root.style.setProperty('--ink', p[1]); root.style.setProperty('--dot', p[2]);
+      if (label) label.textContent = key;
+      buttons.forEach(b => b.setAttribute('aria-checked', String(b.dataset.palette === key)));
+      try { localStorage.setItem('foound-palette', key); } catch (e) {}
+    }
+    buttons.forEach(b => b.addEventListener('click', () => apply(b.dataset.palette)));
+    let key = 'Rattan';
+    try { const saved = localStorage.getItem('foound-palette'); if (saved && P[saved]) key = saved; } catch (e) {}
+    apply(key);
   })();
   </script>
   <noscript><p class="voice" style="margin:24px 5vw">For the full Candidate page, <a href="https://app.foound.ai/candidate/002">see Mara’s example</a>. <a href="https://app.foound.ai/">Sign in to FOOUND</a>.</p></noscript>

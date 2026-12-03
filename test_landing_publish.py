@@ -10,9 +10,9 @@ from datetime import datetime
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
-# Simpler landing, direction approved by Carlos on 2 December 2026: the first
-# view says what FOOUND is, three steps say how, Mara is one example link.
-APPROVED_SHA256 = "a8c1daa37356e09faffe1a3a81b6ff7fec33bbdec70b7c093e69cb958362262b"
+# Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
+# wordmark and one plain line, everything else in the credits, six palettes.
+APPROVED_SHA256 = "00bfaa0eb4658005bf370f8a1ddcc2db8d1d3465541d09e3c7bb0517984cc296"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
@@ -23,8 +23,12 @@ class LandingPublicationTests(unittest.TestCase):
         text = landing.decode()
         self.assertLess(len(landing), LANDING_BYTES_BUDGET)
         self.assertNotIn('data:image/png', text)
-        self.assertIn('<p class="hero-subject">Your personal career agent.</p>', text)
-        self.assertIn('id="how-title">How it works</h2>', text)
+        # R, chosen 2 December: two sizes, one dot one title, credits, six palettes.
+        self.assertIn('<p class="r-big r-plain">Your career agent.</p>', text)
+        self.assertIn('id="living-dot"', text)
+        self.assertIn('role="radiogroup" aria-label="Colour"', text)
+        self.assertEqual(text.count('data-palette="'), 6)
+        self.assertNotIn('id="how-title"', text)
         self.assertIn('href="mara-at-work.html">See an example', text)
         self.assertNotIn('id="candidate-showcase"', text)
         self.assertIn('href="https://app.foound.ai/"', text)
