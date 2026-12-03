@@ -12,7 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent
 # Simpler landing, direction approved by Carlos on 2 December 2026: the first
 # view says what FOOUND is, three steps say how, Mara is one example link.
-APPROVED_SHA256 = "a8c1daa37356e09faffe1a3a81b6ff7fec33bbdec70b7c093e69cb958362262b"
+APPROVED_SHA256 = "0fd6b6bc1432c855d2757a01312b937e65337f5cc1b66b9ac07d7dda9b75d2a4"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 

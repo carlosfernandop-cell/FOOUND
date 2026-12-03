@@ -281,8 +281,10 @@
     .steps { border-top:1px solid var(--rule); }
     .steps-title { margin-bottom:clamp(32px,5vh,56px); color:var(--secondary); }
     .steps-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(3,1fr); gap:clamp(32px,4vw,64px); }
-    .step-title { display:flex; align-items:flex-start; gap:.38em; font:500 clamp(24px,2.5vw,36px)/1.12 var(--display); letter-spacing:-.035em; }
-    .step-title .principle-dot { margin-top:.24em; }
+    /* A dot means FOOUND and nothing else, so the steps are numbered on hairlines (2 December). */
+    .steps-list li { border-top:1px solid var(--ink); padding-top:12px; }
+    .step-n { margin:0 0 clamp(22px,3vh,34px); font:500 13px/1 var(--display); }
+    .step-title { font:500 clamp(24px,2.5vw,36px)/1.12 var(--display); letter-spacing:-.035em; }
     .step-copy { margin-top:18px; max-width:28em; font:400 16px/1.55 var(--display); color:var(--secondary); }
     .example-link { margin-top:30px; }
     @media (max-width:1000px) { .steps-list { grid-template-columns:1fr; gap:40px; } }
@@ -315,9 +317,9 @@
     <section class="section steps" aria-labelledby="how-title">
       <h2 class="micro steps-title" id="how-title">How it works</h2>
       <ol class="steps-list">
-        <li><p class="step-title"><span class="principle-dot" aria-hidden="true"></span>Tell it about you.</p><p class="step-copy">Your CV and a few lines on what you want next. FOOUND shows you what it understood, and you correct it.</p></li>
-        <li><p class="step-title"><span class="principle-dot" aria-hidden="true"></span>Approve your Brief.</p><p class="step-copy">FOOUND turns that into a Brief: the roles, places and companies it will look for. Nothing is searched until you approve it.</p></li>
-        <li><p class="step-title"><span class="principle-dot" aria-hidden="true"></span>See what it found.</p><p class="step-copy">Every day it reads thousands of new postings and brings back only the roles worth your time, with the case for and against each one.</p></li>
+        <li><p class="step-n" aria-hidden="true">01</p><p class="step-title">Tell it about you.</p><p class="step-copy">Your CV and a few lines on what you want next. FOOUND shows you what it understood, and you correct it.</p></li>
+        <li><p class="step-n" aria-hidden="true">02</p><p class="step-title">Approve your Brief.</p><p class="step-copy">FOOUND turns that into a Brief: the roles, places and companies it will look for. Nothing is searched until you approve it.</p></li>
+        <li><p class="step-n" aria-hidden="true">03</p><p class="step-title">See what it found.</p><p class="step-copy">Every day it reads thousands of new postings and brings back only the roles worth your time, with the case for and against each one.</p></li>
       </ol>
     </section>
     <section class="closing" aria-label="Begin with FOOUND">
