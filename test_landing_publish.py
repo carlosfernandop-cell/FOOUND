@@ -10,7 +10,10 @@ from datetime import datetime
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
-APPROVED_SHA256 = "235d745d59907a2a0136347fa2e0d8dd3de321e3feacfb02e2c234527f774ac9"
+# Simpler landing, direction approved by Carlos on 2 December 2026: the first
+# view says what FOOUND is, three steps say how, Mara is one example link.
+APPROVED_SHA256 = "a8c1daa37356e09faffe1a3a81b6ff7fec33bbdec70b7c093e69cb958362262b"
+LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
 class LandingPublicationTests(unittest.TestCase):
@@ -18,10 +21,12 @@ class LandingPublicationTests(unittest.TestCase):
         landing = (ROOT / "docs/index.html").read_bytes()
         self.assertEqual(hashlib.sha256(landing).hexdigest(), APPROVED_SHA256)
         text = landing.decode()
-        self.assertIn('id="candidate-showcase"', text)
-        self.assertIn('id="reference-jonas"', text)
-        self.assertIn('id="reference-priya"', text)
-        self.assertIn('id="reference-tomasz"', text)
+        self.assertLess(len(landing), LANDING_BYTES_BUDGET)
+        self.assertNotIn('data:image/png', text)
+        self.assertIn('<p class="hero-subject">Your personal career agent.</p>', text)
+        self.assertIn('id="how-title">How it works</h2>', text)
+        self.assertIn('href="mara-at-work.html">See an example', text)
+        self.assertNotIn('id="candidate-showcase"', text)
         self.assertIn('href="https://app.foound.ai/"', text)
         self.assertIn('href="https://app.foound.ai/candidate/002"', text)
         self.assertNotIn('foound.lovable.app', text)
