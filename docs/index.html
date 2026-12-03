@@ -289,26 +289,23 @@
     @media (max-width:640px) { .hero-subject { font-size:clamp(26px,8vw,36px); } .hero-bottom { display:block; } .hero-explain { margin-bottom:28px; } }
 
     /* R, chosen by Carlos on 2 December: extreme restraint. Two sizes, no lines, one dot one title,
-       everything else in the credits. Six palettes; a solid dot means FOOUND whatever the colour. */
-    :root { --paper:#D3C6B5; --ink:#111111; --dot:#111111; }
+       everything else in the credits. Living colour in pigment pairs: each day opens in its own pair and
+       every tap on the dot moves it on. A solid dot means FOOUND whatever the colour. */
+    :root { --paper:#BD3200; --ink:#FFFFFF; --dot:#161F26; --title:#161F26; --mark:#161F26; }
     body { background:var(--paper); color:var(--ink); transition:background .24s ease, color .24s ease; }
+    .r .lockup, .r-big { color:var(--title); transition:color .24s ease; }
     .r { min-height:100svh; display:flex; flex-direction:column; padding:clamp(28px,3vw,40px) clamp(20px,2.6vw,34px) 26px; box-sizing:border-box; }
     .r-big { margin:0; font:500 clamp(56px,8.4vw,116px)/1 var(--display); letter-spacing:-.045em; }
     .r .lockup.r-big { gap:.24em; width:auto; font-size:clamp(56px,8.4vw,116px); }
-    .r .living-dot { width:.86em; height:.86em; background:var(--dot); transform:none; }
+    .r .living-dot { width:.86em; height:.86em; background:var(--dot); transform:none; transition:background .24s ease; }
     .r-credits { margin-top:auto; padding-top:64px; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:18px 20px; align-items:end; }
     .r-s { margin:0; font:500 12px/1.35 var(--display); letter-spacing:0; text-transform:none; }
-    .r-s a:hover, .r-pal button:hover { opacity:.7; }
+    .r-s a:hover { opacity:.7; }
     .r-wide { grid-column:span 2; }
     .r-right { text-align:right; justify-self:end; }
     .r-u { border-bottom:1px solid currentColor; }
     .r-k { display:inline-block; width:.75em; height:.75em; border-radius:50%; border:1.5px solid currentColor; box-sizing:border-box; vertical-align:-.08em; margin-right:.3em; }
-    .r-k--solid { background:var(--dot); border-color:var(--dot); }
-    .r-pal { display:flex; flex-wrap:wrap; gap:2px 14px; margin-top:4px; }
-    .r-pal button { all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:5px; min-height:24px; }
-    .r-pal button:focus-visible { outline:1px solid currentColor; outline-offset:3px; }
-    .r-pal u { text-decoration:none; width:9px; height:9px; border-radius:50%; border:1.5px solid currentColor; box-sizing:border-box; transition:background .24s ease; }
-    .r-pal [aria-checked="true"] u { background:currentColor; }
+    .r-k--solid { background:var(--mark); border-color:var(--mark); }
     .r .review-tools { display:flex; gap:14px; }
     .r .review-tools .quiet-action { font:inherit; padding:0; min-height:24px; color:inherit; }
     @media (max-width:760px) {
@@ -318,8 +315,70 @@
       .r-credits > span { display:none; }
       .r-right { justify-self:start; text-align:left; }
     }
-    @media (prefers-reduced-motion:reduce) { body, .r-pal u { transition:none; } }
+    @media (prefers-reduced-motion:reduce) { body, .r .lockup, .r-big, .r .living-dot { transition:none; } }
   </style>
+  <script>
+  // Living colour. Twelve pigment pairs; the day picks one, every tap on the dot moves to the next,
+  // and a small change of light and hue means no visit sees exactly the same pair twice.
+  (() => {
+    'use strict';
+    // FOOUND living colour, in pigment pairs. Twelve families chosen by Carlos (after Pigment by ShapeFactory):
+    // a ground and a dot. Each day opens in its own family; every dot pressed moves to the next, and a small
+    // seeded change of light and hue means no look is ever exactly the same twice.
+    // Guards: small text 4.5 to 1 or more; big titles and the dots that carry meaning 3 to 1 or more.
+    function foundColour(day, n) {
+      const FAMILIES = [['#FC6300', '#9A0613'], ['#BD3200', '#161F26'], ['#CF8254', '#B4BC4F'], ['#FCB44D', '#D6F127'],
+        ['#2A1812', '#F59A0A'], ['#DE231C', '#FFB6B1'], ['#D75244', '#B4D0C4'], ['#2CC8CB', '#E28480'],
+        ['#D0CF4E', '#141517'], ['#DB537F', '#3D0D2F'], ['#FFB50D', '#323B42'], ['#4B582A', '#F1DFDF']];
+      const rad = Math.PI / 180, cb = Math.cbrt;
+      const toLin = hx => [1, 3, 5].map(i => { const c = parseInt(hx.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+      const toLch = v => {
+        const l = cb(0.4122214708 * v[0] + 0.5363325363 * v[1] + 0.0514459929 * v[2]), m = cb(0.2119034982 * v[0] + 0.6806995451 * v[1] + 0.1073969566 * v[2]), s = cb(0.0883024619 * v[0] + 0.2817188376 * v[1] + 0.6299787005 * v[2]);
+        const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+        return [L, Math.hypot(a, b), (Math.atan2(b, a) / rad + 360) % 360];
+      };
+      const raw = (L, C, h) => {
+        const a = C * Math.cos(h * rad), b = C * Math.sin(h * rad);
+        const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+        return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+      };
+      const fit = (L, C, h) => { let c = C, v = raw(L, c, h); while (c > 0 && v.some(x => x < -1e-4 || x > 1.0001)) { c -= 0.003; v = raw(L, c, h); } return v.map(x => Math.min(1, Math.max(0, x))); };
+      const Y = v => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+      const cr = (a, b) => (Math.max(Y(a), Y(b)) + 0.05) / (Math.min(Y(a), Y(b)) + 0.05);
+      const hex = v => '#' + v.map(x => Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0')).join('').toUpperCase();
+      const rnd = k => { const x = Math.sin(day * 12.9898 + n * 78.233 + k * 37.719) * 43758.5453; return x - Math.floor(x); };
+      const BLACK = toLin('#111111'), WHITE = [1, 1, 1];
+      const N = FAMILIES.length, fam = (((day * 5 + n * 5) % N) + N) % N;   // stride 5 visits all twelve before any returns
+      const [G0, D0] = FAMILIES[fam].map(h => toLch(toLin(h)));
+      const dh = n === 0 && day % 1 === 0 ? (rnd(1) - 0.5) * 16 : (rnd(1) - 0.5) * 24, dl = (rnd(2) - 0.5) * 0.06;
+      let gL = G0[0] + dl, g = fit(gL, G0[1], G0[2] + dh), dL = D0[0] + dl, dot = fit(dL, D0[1], D0[2] + dh);
+      // small text: the dot colour when it reads, else black or white; the ground moves before the text fails
+      const pickInk = () => (cr(g, dot) >= 4.5 ? dot : cr(g, BLACK) >= cr(g, WHITE) ? BLACK : WHITE);
+      let ink = pickInk();
+      for (let i = 0; i < 10 && cr(g, ink) < 4.5; i++) { gL += Y(ink) < 0.5 ? 0.01 : -0.01; g = fit(gL, G0[1], G0[2] + dh); ink = pickInk(); }
+      // dots that carry meaning: nudge the light of the dot, never its hue, by at most 0.08
+      let mark = dot, L = dL;
+      for (let i = 0; i < 8 && cr(g, mark) < 3; i++) { L += L >= gL ? 0.01 : -0.01; mark = fit(L, D0[1], D0[2] + dh); }
+      const huePair = cr(g, mark) < 3;
+      if (huePair) mark = ink; else dot = mark;
+      const title = cr(g, dot) >= 3 ? dot : ink;
+      return { ground: hex(g), dot: hex(dot), mark: hex(mark), title: hex(title), ink: hex(ink), family: fam, huePair,
+        c: { ink: cr(g, ink), title: cr(g, title), mark: cr(g, mark) } };
+    }
+    const now = new Date(), day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5);
+    let n = 0;
+    const paint = () => {
+      const c = foundColour(day, n), r = document.documentElement.style;
+      r.setProperty('--paper', c.ground); r.setProperty('--ink', c.ink); r.setProperty('--dot', c.dot);
+      r.setProperty('--title', c.title); r.setProperty('--mark', c.mark);
+    };
+    paint();
+    document.addEventListener('DOMContentLoaded', () => {
+      const d = document.getElementById('living-dot');
+      if (d) d.addEventListener('click', () => { n += 1; paint(); });
+    });
+  })();
+  </script>
 </head>
 <body>
   <a class="motion-skip micro" href="#motion">Motion controls</a>
@@ -338,16 +397,7 @@
       <p class="r-s"><span class="r-k r-k--solid" aria-hidden="true"></span>FOOUND, worth your time<br><span class="r-k" aria-hidden="true"></span>found, not for you</p>
       <p class="r-s">By invitation<br><a class="r-u" href="https://app.foound.ai/">FOOUND for me →</a></p>
       <p class="r-s r-right"><a href="https://app.foound.ai/">Sign in</a><br><a href="mara-at-work.html">See an example</a></p>
-      <div class="r-s r-wide">Colour · <span id="palette-name">Rattan</span>
-        <div class="r-pal" role="radiogroup" aria-label="Colour">
-          <button type="button" role="radio" aria-checked="true" data-palette="Rattan"><u></u>Rattan</button>
-          <button type="button" role="radio" aria-checked="false" data-palette="Paper"><u></u>Paper</button>
-          <button type="button" role="radio" aria-checked="false" data-palette="Signal"><u></u>Signal</button>
-          <button type="button" role="radio" aria-checked="false" data-palette="Klein"><u></u>Klein</button>
-          <button type="button" role="radio" aria-checked="false" data-palette="Oxblood"><u></u>Oxblood</button>
-          <button type="button" role="radio" aria-checked="false" data-palette="Granite"><u></u>Granite</button>
-        </div>
-      </div>
+      <p class="r-s r-wide">Never the same<br>Each day opens in its own pair of colours. Tap the dot to move it on.</p>
       <span></span><span></span>
       <div class="r-s r-right review-tools" aria-label="Motion controls"><button id="replay" class="quiet-action" type="button">Replay the dot</button><button id="motion" class="quiet-action" type="button" aria-pressed="true">Motion on</button></div>
     </footer>
@@ -685,27 +735,6 @@
         }
       }};
     }
-  })();
-  </script>
-  <script>
-  (() => {
-    'use strict';
-    // Six palettes: ground, text, dot. Each keeps text and dots at 3 to 1 or better on its ground.
-    const P = { Rattan:['#D3C6B5','#111111','#111111'], Paper:['#FFFFFF','#000000','#000000'], Signal:['#F1ECE4','#111111','#E5420E'],
-      Klein:['#1F2BD6','#FFFFFF','#FFFFFF'], Oxblood:['#E8D3CB','#5B1616','#5B1616'], Granite:['#1C1C1A','#EDE8DF','#FF5B1F'] };
-    const root = document.documentElement, label = document.getElementById('palette-name');
-    const buttons = [...document.querySelectorAll('[data-palette]')];
-    function apply(key) {
-      const p = P[key] || P.Rattan;
-      root.style.setProperty('--paper', p[0]); root.style.setProperty('--ink', p[1]); root.style.setProperty('--dot', p[2]);
-      if (label) label.textContent = key;
-      buttons.forEach(b => b.setAttribute('aria-checked', String(b.dataset.palette === key)));
-      try { localStorage.setItem('foound-palette', key); } catch (e) {}
-    }
-    buttons.forEach(b => b.addEventListener('click', () => apply(b.dataset.palette)));
-    let key = 'Rattan';
-    try { const saved = localStorage.getItem('foound-palette'); if (saved && P[saved]) key = saved; } catch (e) {}
-    apply(key);
   })();
   </script>
   <noscript><p class="voice" style="margin:24px 5vw">For the full Candidate page, <a href="https://app.foound.ai/candidate/002">see Mara’s example</a>. <a href="https://app.foound.ai/">Sign in to FOOUND</a>.</p></noscript>
