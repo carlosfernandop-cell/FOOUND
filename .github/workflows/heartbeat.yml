@@ -112,3 +112,12 @@ jobs:
           fi
           gh workflow run heartbeat.yml --repo "${{ github.repository }}" -f reason=clock
           echo "next beat dispatched"
+          # The daily health check rides this clock once a day, at the 13:15 UTC
+          # beat. Its own 13:17 schedule did not fire on 2 or 3 December
+          # (GitHub's schedule is best effort); it stays as the independent
+          # path in case this chain ever stops. Never blocks the beat.
+          if [ "$(date -u +%H)" = "13" ] && [ $(( 10#$(date -u +%M) / 15 )) -eq 1 ]; then
+            gh workflow run health.yml --repo "${{ github.repository }}" \
+              && echo "daily health check dispatched" \
+              || echo "daily health check not dispatched"
+          fi
