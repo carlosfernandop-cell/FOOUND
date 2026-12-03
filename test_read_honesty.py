@@ -266,6 +266,24 @@ def test_u_score_fit_names_why_both_attempts_failed():
           "Your sys" not in printed and "posting text" not in printed and "chars" in printed, printed)
 
 
+def test_u_score_fit_asks_for_room_to_finish():
+    # 3 December: every failed fit read was truncated at 600 tokens.
+    jal = _ja()
+    agent = jal.load_agent_config("001")
+    asked = []
+    saved = (jal.requests.post, jal.ANTHROPIC_KEY)
+    jal.requests.post = lambda *a, **k: asked.append(k["json"]["max_tokens"]) or _Reply(GOOD)
+    jal.ANTHROPIC_KEY = "offline-fixture"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            jal.score_fit(agent, "PROFILE", {"title": "Design lead", "company": "Fixture Co",
+                                             "location": "Berlin", "url": "u"}, "JD")
+    finally:
+        jal.requests.post, jal.ANTHROPIC_KEY = saved
+    check("U fit read ceiling is the named constant", asked == [jal.FIT_MAX_TOKENS], asked)
+    check("U fit read ceiling leaves room past 600", jal.FIT_MAX_TOKENS >= 1200, jal.FIT_MAX_TOKENS)
+
+
 def test_u_failed_reads_carry_their_posting_class():
     def scorer(_a, _p, job, _jd):
         if job["title"].endswith("A"):
