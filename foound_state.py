@@ -533,7 +533,7 @@ LEARNING_BEARING_REASONS = {
     "seniority", "function", "compensation", "location", "company", "scope",
 }
 # "other" is the NEUTRAL pass — requested by Carlos on day one of real use,
-# for the case that proved the class: two near-identical Duolingo roles,
+# for the case that proved the class: two near-identical roles,
 # apply to one, pass the twin. The pass removes the role and teaches nothing;
 # no signal about the job, the company, or the location reaches the ranker.
 DECISION_ONLY_REASONS: set[str] = {"other"}   # {"timing"} likely joins later
