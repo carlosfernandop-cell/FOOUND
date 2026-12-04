@@ -39,7 +39,7 @@ P3  the SAME client supplied id inserted again, while queued, running, done or f
     a DIFFERENT id while one is queued or running is refused by a partial unique index (006 queued per type, 007
     jobs_one_active_synthesize covers queued AND running); once terminal a new id is accepted and rows already read
     are skipped; another owner's insert of the id collides (existence only) without reading; no identity cannot insert
-X1  the pinned old runner (9a4bf0f) against the new door: stalls until the door's clock ends the wait
+X1  the pinned old runner (d869e19) against the new door: stalls until the door's clock ends the wait
 """
 import json
 import threading
@@ -744,7 +744,7 @@ def test_f2_runner_wait_mirror_equals_the_door_clock(fresh):
 
 # ---- mixed versions: the runner on main today against the 018 door ---------
 
-OLD_RUNNER_COMMIT = "9a4bf0fe5139dfc91172cf04378a392399f4c51b"   # engine main before 018 (= v6 runner)
+OLD_RUNNER_COMMIT = "d869e1932391ac4b8f22f3545bf301f1403d09c5"   # engine main before 018 (= v6 runner)
 OLD_RUNNER_SHA256 = "dd0004eaf7fe07020abd5af4857f090b8ca13f83ff4855ae88ddf7698d2094af"
 
 
