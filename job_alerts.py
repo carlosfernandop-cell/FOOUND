@@ -988,6 +988,10 @@ def send_email(agent, new_jobs: list, notion_saved: int = 0):
 
 ANTHROPIC_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 CLAUDE_MODEL  = "claude-sonnet-5"
+# Room for one fit read. At 600 tokens most failed reads on 3 December were named
+# truncated. The reply is billed only for what the model writes, so a higher
+# ceiling costs nothing on reads that finish early.
+FIT_MAX_TOKENS = 1500
 MAX_JD_CHARS  = 6000
 MAX_CANDIDATES_TO_SCORE = 25
 
@@ -1191,7 +1195,7 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
                 },
                 json={
                     "model": CLAUDE_MODEL,
-                    "max_tokens": 600,
+                    "max_tokens": FIT_MAX_TOKENS,
                     "messages": [{"role": "user", "content": prompt}],
                     **({"system": PRIVATE_JUDGMENT_SYSTEM} if getattr(agent, "working_brief_text", "") else {}),
                 },
