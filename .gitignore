@@ -1,1 +1,5 @@
 __pycache__/
+
+# The candidate profile is private: never commit it (removed from history 3 December 2026).
+/profile.md
+/profile_*.md
