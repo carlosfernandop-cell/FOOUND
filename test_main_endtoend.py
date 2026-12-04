@@ -13,6 +13,8 @@ exclusions, ranking, delivery and reporting.
 
     python3 test_main_endtoend.py
 """
+import os as _os_fixture
+_os_fixture.environ.setdefault("FOOUND_PROFILE_PATH", _os_fixture.path.join(_os_fixture.path.dirname(_os_fixture.path.abspath(__file__)), "tests", "fixtures", "profile_fixture.md"))
 import os
 import sys
 import tempfile
@@ -49,7 +51,7 @@ def run_main(signals, break_publish=False, break_build=False,
     work = tempfile.mkdtemp()
     os.makedirs(os.path.join(work, "docs", "archive"), exist_ok=True)
     import shutil
-    shutil.copy(os.path.join(HERE, "profile.md"), os.path.join(work, "profile.md"))
+    shutil.copy(os.environ["FOOUND_PROFILE_PATH"], os.path.join(work, "profile.md"))   # fictional fixture
 
     def when(d):
         return datetime(2026, 8, d, 12, 0, 0, tzinfo=timezone.utc)

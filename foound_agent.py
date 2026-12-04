@@ -9,6 +9,7 @@ Next step (before №002): `load_agent_config` reads these fields from the
 where the values come from is an implementation detail. Nothing below should
 ever move back into the execution path.
 """
+import os
 from dataclasses import dataclass, field
 
 
@@ -136,7 +137,10 @@ BOOTSTRAP_001 = AgentConfig(
     agent_id="001",
     name="Carlos",
     recipient_email="",              # from RECIPIENT_EMAIL env for now
-    profile_path="profile.md",
+    # The profile is private and never committed (see .gitignore). №001 reads
+    # it only as an interim while his confirmed Memory is empty; tests point
+    # FOOUND_PROFILE_PATH at a fictional fixture.
+    profile_path=os.environ.get("FOOUND_PROFILE_PATH", "profile.md"),
     output_dir="docs",
     # The custom domain, never the github.io URL: a repo rename kills the
     # github.io address (learned Aug 18) but foound.ai survives anything.

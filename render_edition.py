@@ -31,8 +31,9 @@ def main(target: str, out_path: str, normalize: bool = False) -> int:
     os.environ["RECIPIENT_EMAIL"] = ""
 
     work = tempfile.mkdtemp()
-    # profile.md must exist for the pre-refactor version to load a profile.
-    shutil.copy(os.path.join(src_dir, "profile.md"), os.path.join(work, "profile.md"))
+    # A profile must exist for the pre-refactor version to load one.
+    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "fixtures", "profile_fixture.md"),
+                os.path.join(work, "profile.md"))   # fictional: the real profile is never committed
     os.makedirs(os.path.join(work, "docs", "archive"), exist_ok=True)
 
     sys.path.insert(0, src_dir)
