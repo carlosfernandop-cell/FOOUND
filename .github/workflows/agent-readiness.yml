@@ -129,7 +129,7 @@ jobs:
           test_open_intelligence_gates.py test_evidence_boundaries.py
           test_restdb_wire.py test_no_agent_literals.py test_market_sources.py
           test_edition_authority.py test_hunt_retry.py test_017_harness_safety.py
-          test_receipt_recovery.py test_synthesis_deferral.py test_read_honesty.py test_health_watch.py test_public_logs.py experiments
+          test_receipt_recovery.py test_synthesis_deferral.py test_read_honesty.py test_reply_properties.py test_health_watch.py test_public_logs.py experiments
 
   # Disposable Postgres. Never production. Proves migration 011 empirically.
   migration-011:
