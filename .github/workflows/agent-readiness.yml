@@ -341,7 +341,7 @@ jobs:
         with:
           persist-credentials: false
           # full history: test_x1 runs the runner as it was at the pinned
-          # pre-018 base (9a4bf0f) against the 018 door, and FAILS (never
+          # pre-018 base (d869e19) against the 018 door, and FAILS (never
           # skips) when that commit cannot be read
           fetch-depth: 0
       - uses: actions/setup-python@v5
