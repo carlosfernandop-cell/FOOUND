@@ -27,6 +27,8 @@ H10 commission recovery predicate (mirrors 011)
 """
 
 from __future__ import annotations
+import os as _os_fixture
+_os_fixture.environ.setdefault("FOOUND_PROFILE_PATH", _os_fixture.path.join(_os_fixture.path.dirname(_os_fixture.path.abspath(__file__)), "tests", "fixtures", "profile_fixture.md"))
 
 import inspect
 import io
