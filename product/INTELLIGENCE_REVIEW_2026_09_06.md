@@ -1,6 +1,6 @@
 # FOOUND intelligence: evidence, decisions and next gates
 
-Prepared during 5 September Chicago evening and 6 September UTC. Local review against engine `80915e21bbc911182c26c443229c718206de4c2d`, branch `intelligence-review-20260906`. This is not a production release or a change to product law.
+Prepared during 5 September Chicago evening and 6 September UTC. Local review against engine `dc0fe14e27df497bd8b303ef6dbe7431c6dde918`, branch `intelligence-review-20260906`. This is not a production release or a change to product law.
 
 ## Founder assessment
 

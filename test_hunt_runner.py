@@ -1290,7 +1290,7 @@ def test_b_read_budget_isolation():
 # ---------------------------------------------------------------------------
 
 def _reference_seating(agent, ranked_all, used_ai, second_look, dedup_key):
-    """The build_shortlist seating block as it stood at main@246e408."""
+    """The build_shortlist seating block as it stood at main@9408c20."""
     FOOUND_FLOOR = 60
     if used_ai:
         cleared = [j for j in ranked_all if (j.get("fit") or 0) >= FOOUND_FLOOR]
@@ -2092,7 +2092,7 @@ def _live_run(raw, *, score_fit, deep_look, write_brief, key="k", agent_no=1, ou
 
 
 def test_i_live_path_runs_deep_look_and_statline():
-    """Regression for b50354a: live path, lead >= 80 → deep_look and
+    """Regression for e139414: live path, lead >= 80 → deep_look and
     write_brief execute and both reach the rendered edition."""
     raw = [{"title": "Creative Director", "company": "Acme", "location": "Remote", "url": "https://x/1"},
            {"title": "Creative Director, Brand", "company": "Beta", "location": "Remote", "url": "https://x/2"}]
