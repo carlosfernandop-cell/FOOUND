@@ -11,8 +11,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 # Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
-# wordmark and one plain line, everything else in the credits, living colour.
-APPROVED_SHA256 = "eb321a666b06c65c935e8dd7795f362f8f719701bf55ec037fe9ce2ba6f39c29"
+# wordmark and one plain line, everything else in the credits. One classic
+# pair, warm stone and ink, while the brand palette is chosen (4 December).
+APPROVED_SHA256 = "45f2bd1dc73057def0a5b63b252ce8e72a30dbeca40991f42358f61e1045938c"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
@@ -26,8 +27,10 @@ class LandingPublicationTests(unittest.TestCase):
         # R, chosen 2 December: two sizes, one dot one title, credits, six palettes.
         self.assertIn('<p class="r-big r-plain">Your career agent.</p>', text)
         self.assertIn('id="living-dot"', text)
-        # Living colour: twelve pigment pairs, chosen by the day and moved on by the dot.
-        self.assertIn('function foundColour(day, n)', text)
+        # One classic pair for now; no colour changes by day or by tap.
+        self.assertIn('--paper:#D1C6B7; --ink:#111111;', text)
+        self.assertNotIn('function foundColour', text)
+        self.assertNotIn('Never the same', text)
         self.assertNotIn('data-palette="', text)
         self.assertNotIn('id="how-title"', text)
         self.assertIn('href="mara-at-work.html">See an example', text)
