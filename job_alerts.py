@@ -237,7 +237,7 @@ def add_to_notion(job: dict) -> bool:
 # Posting text from the board itself when the page is a shell (2026-12-02).
 # Greenhouse and Ashby boards shown on a company's own careers site render the
 # posting with JavaScript, so a page scrape reaches the judge as a few words of
-# navigation: both Duolingo seats on 2 December were judged on that. The same
+# navigation: two seats on 2 December were judged on that. The same
 # public APIs that listed the role serve its posting as text. fetch_jd_text
 # uses them only when the page gives less than JD_THIN_CHARS readable
 # characters, and only for roles these fetchers listed in this run.
