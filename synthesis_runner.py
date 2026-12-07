@@ -40,7 +40,10 @@ from typing import Optional
 # Reviewed constants (pilot calibration — provisional, changed only by commit)
 # ---------------------------------------------------------------------------
 
-MODEL_ID = "claude-sonnet-4-5-20250929"  # full immutable snapshot id, never an alias
+# Full immutable model id, never an alias. The same model the hunt reads with
+# (job_alerts.CLAUDE_MODEL), so one retirement notice covers the whole engine.
+# claude-sonnet-4-5-20250929 was retired on 30 November 2026 and now answers 404.
+MODEL_ID = "claude-sonnet-5"
 MODEL_MAX_OUTPUT_TOKENS = 4096
 MODEL_MALFORMED_RETRIES = 1     # one retry with the validation error appended
 MODEL_API_RETRIES = 2           # infrastructure retries with backoff
