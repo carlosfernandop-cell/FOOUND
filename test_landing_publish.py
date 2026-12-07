@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 # Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
 # wordmark and one plain line, everything else in the credits. The brand
 # colours (7 December): the app's Rose, Day or the device's Dark, and FOOUND's own lens.
-APPROVED_SHA256 = "c2b447f8e1d9292a183af7a4fc1e9111d7feca8273b8c23bbe068052dff3f61a"
+APPROVED_SHA256 = "7221780d440a3ac095b92c116cd3ed1ef2f3f472bfd01c164b459927f168157e"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
@@ -38,13 +38,16 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertNotIn('Never the same', text)
         self.assertNotIn('data-palette="', text)
         self.assertNotIn('id="how-title"', text)
-        self.assertIn('href="mara-at-work.html">See an example', text)
+        # The foot (7 December): the lead and two ways in; no key, no motion controls, no example link.
+        self.assertIn('<p class="r-lead"><span class="ln">Tell it what you’ve done.<br class="m"> And what you want next.</span>', text)
+        self.assertIn('>FOOUND for me →</a>', text)
+        for gone in ['See an example', 'Replay the dot</button>', 'Motion on</button>', 'worth your time<br>', 'not for you']:
+            self.assertNotIn(gone, text)
         self.assertNotIn('id="candidate-showcase"', text)
         self.assertIn('href="https://app.foound.ai/"', text)
         self.assertIn('href="https://app.foound.ai/candidate/002"', text)
         self.assertNotIn('foound.lovable.app', text)
         self.assertNotIn('{{DISCOVERY_URL}}', text)
-        self.assertIn('href="mara-at-work.html"', text)
 
     def test_approved_mara_example_and_safe_destinations(self):
         page = (ROOT / "docs/mara-at-work.html").read_bytes()
