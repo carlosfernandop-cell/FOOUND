@@ -309,18 +309,19 @@
     .r .eye { background:var(--ink); }
     /* The foot, 7 December: three steps down from the title. The lead says what FOOUND does; the two
        ways in sit under one small note; nothing else. */
-    .r-credits { margin-top:auto; padding-top:64px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:32px 56px; align-items:end; }
-    .r-lead { margin:0; max-width:23em; font:400 clamp(19px,1.75vw,26px)/1.3 var(--display); letter-spacing:-.015em; }
+    .r-credits { margin-top:auto; padding-top:64px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:32px 56px; align-items:last baseline; }
+    /* The lead breaks where each thought ends: four lines, or seven on a phone. */
+    .r-lead { margin:0; font:400 clamp(19px,1.75vw,26px)/1.3 var(--display); letter-spacing:-.015em; }
+    .r-lead .ln { display:block; }
+    .r-lead br.m { display:none; }
     .r-acts { display:grid; grid-template-columns:auto auto; justify-content:start; column-gap:28px; row-gap:6px; align-items:baseline; justify-items:start; }
     .r-note { grid-column:1 / -1; margin:0; font:500 12px/1.35 var(--display); letter-spacing:0; }
     .r-acts a { padding:6px 0; font:500 clamp(16px,1.3vw,19px)/1.2 var(--display); letter-spacing:-.01em; }
     .r-acts .r-primary { text-decoration:underline; text-decoration-thickness:1.5px; text-underline-offset:6px; }
     .r-acts a:hover { opacity:.7; }
-    @media (max-width:760px) {
-      .r-big, .r .lockup.r-big { font-size:clamp(44px,12vw,64px); }
-      .r-credits { grid-template-columns:1fr; gap:28px; }
-      .r-lead { font-size:clamp(18px,5vw,21px); }
-    }
+    @media (max-width:760px) { .r-big, .r .lockup.r-big { font-size:clamp(44px,12vw,64px); } }
+    @media (max-width:900px) { .r-credits { grid-template-columns:1fr; gap:28px; align-items:start; } .r-lead { font-size:21px; } }
+    @media (max-width:600px) { .r-lead { font-size:clamp(17px,5vw,20px); } .r-lead br.m { display:inline; } }
     @media (prefers-reduced-motion:reduce) { body, .r .lockup, .r-big { transition:none; } }
   </style>
 </head>
@@ -336,7 +337,7 @@
       <p class="r-big r-plain">Your career agent.</p>
     </div>
     <footer class="r-credits">
-      <p class="r-lead">Tell it what you’ve done. And what you want next. Every day, it reads thousands of new roles. It brings back only the ones worth your time. Each with its reason.</p>
+      <p class="r-lead"><span class="ln">Tell it what you’ve done.<br class="m"> And what you want next.</span> <span class="ln">Every day, it reads<br class="m"> thousands of new roles.</span> <span class="ln">It brings back only the ones<br class="m"> worth your time.</span> <span class="ln">Each with its reason.</span></p>
       <nav class="r-acts" aria-label="Ways in">
         <p class="r-note">By invitation</p>
         <a class="r-primary" href="https://app.foound.ai/">FOOUND for me →</a>
