@@ -530,3 +530,13 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_synthesis_reads_with_the_hunts_model():
+    # The reading model was a retired snapshot for a week before anyone saw it
+    # (404 on every read after 30 November 2026). Keep one model across the
+    # engine so a retirement breaks the hunt too, where it is seen at once.
+    import job_alerts
+    import synthesis_runner
+    assert synthesis_runner.MODEL_ID == job_alerts.CLAUDE_MODEL
+    assert synthesis_runner.MODEL_ID != "claude-sonnet-4-5-20250929"
