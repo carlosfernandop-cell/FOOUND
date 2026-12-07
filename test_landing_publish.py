@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 # Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
 # wordmark and one plain line, everything else in the credits. The brand
 # colours (7 December): the app's Rose, Day or the device's Dark, and FOOUND's own lens.
-APPROVED_SHA256 = "87f1031c22dfbc7a9a6d137fc66cdc13bb11bca452b089a6665fc85353555581"
+APPROVED_SHA256 = "c2b447f8e1d9292a183af7a4fc1e9111d7feca8273b8c23bbe068052dff3f61a"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
