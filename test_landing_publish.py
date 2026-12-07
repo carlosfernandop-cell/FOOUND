@@ -11,9 +11,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 # Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
-# wordmark and one plain line, everything else in the credits. One classic
-# pair, warm stone and ink, while the brand palette is chosen (4 December).
-APPROVED_SHA256 = "45f2bd1dc73057def0a5b63b252ce8e72a30dbeca40991f42358f61e1045938c"
+# wordmark and one plain line, everything else in the credits. The brand
+# colours (7 December): the app's Rose, Day or the device's Dark, and FOOUND's own lens.
+APPROVED_SHA256 = "87f1031c22dfbc7a9a6d137fc66cdc13bb11bca452b089a6665fc85353555581"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
@@ -27,8 +27,13 @@ class LandingPublicationTests(unittest.TestCase):
         # R, chosen 2 December: two sizes, one dot one title, credits, six palettes.
         self.assertIn('<p class="r-big r-plain">Your career agent.</p>', text)
         self.assertIn('id="living-dot"', text)
-        # One classic pair for now; no colour changes by day or by tap.
-        self.assertIn('--paper:#D1C6B7; --ink:#111111;', text)
+        # The brand colours: Rose by day, Rose dark when the device asks; the lens for the dots.
+        self.assertIn('--paper:#986259; --ink:#F8F4F2;', text)
+        self.assertIn('--paper:#36172E; --mark:#01BF35;', text)
+        self.assertIn('url(lens/rose-disc.webp)', text)
+        self.assertIn('href="favicon.ico"', text)
+        for name in ['rose-disc', 'rose-ring', 'rose-halo', 'rose-dark-disc', 'rose-dark-ring', 'rose-dark-halo']:
+            self.assertTrue((ROOT / 'docs' / 'lens' / f'{name}.webp').is_file(), name)
         self.assertNotIn('function foundColour', text)
         self.assertNotIn('Never the same', text)
         self.assertNotIn('data-palette="', text)
