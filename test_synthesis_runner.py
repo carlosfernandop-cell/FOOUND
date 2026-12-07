@@ -16,13 +16,15 @@ R9  exact duplicate vs existing memory -> reinforce channel, citations merged
 R10 cross-batch contradiction -> tension row; existing memory fenced in prompt
 R11 inferred direction cannot satisfy readiness
 R12 settle door failure -> runner aborts through finalize, job never stuck
-R13 janitor recovery -> stale running job finalized, items swept
+R13 janitor recovery -> stale running job finalized, items held again (019)
 R14 lost claim race -> clean 'race' exit, nothing touched
 R15 all items failed -> job failed with whole-batch copy, per-item reasons kept
 R16 at_work non-regression across a full successful run
 R17 archived agent -> claim's refusal honored, runner stops
 R18 frozen-copy audit: every abort error across the whole suite is None/frozen
 R19 log privacy: no evidence/model text in any captured log line
+R20 019: a read FOOUND could not finish never blames the files; they are held
+    again, unjudged, and the next request reads them
 """
 
 import json
@@ -42,6 +44,8 @@ DSN = os.environ.get("FOOUND_TEST_DSN", "dbname=foound_test user=postgres host=1
 
 POLICY_COPY_SWEEP = "FOOUND could not finish reading this. Remove it and try again."
 COPY_DEFAULT = "FOOUND could not finish reading. Try again."
+COPY_INTERRUPTED = ("The problem was mine, not your files. Everything you shared "
+                    "is still here, ready to read again.")
 COPY_EMPTY = "There was nothing new to read. Add evidence first."
 COPY_BATCH_FAILED = "FOOUND couldn't read what you added. Remove the failed items and try again."
 COPY_UNREADABLE = "FOOUND couldn't read this file. Remove it and try again."
@@ -357,9 +361,9 @@ def test_r4_malformed_then_fail(fresh):
     assert report.detail["reason"] == "model_output_invalid"
     assert model.calls == 2                          # exactly one retry
     j = job_row(db, jid)
-    assert j["status"] == "failed" and j["error"] == COPY_DEFAULT
-    assert item_row(db, a)["status"] == "failed"     # finalize sweep
-    assert item_row(db, a)["failure_reason"] == POLICY_COPY_SWEEP
+    assert j["status"] == "failed" and j["error"] == COPY_INTERRUPTED
+    assert item_row(db, a)["status"] == "received"   # held again, unjudged (019)
+    assert item_row(db, a)["failure_reason"] is None
     assert memory_rows(db, aid) == []
 
 
@@ -599,9 +603,10 @@ def test_r12_settle_failure_aborts(fresh):
     ).run_once()
     assert report.action == "aborted"
     j = job_row(db, jid)
-    assert j["status"] == "failed" and j["error"] == COPY_DEFAULT
+    assert j["status"] == "failed" and j["error"] == COPY_INTERRUPTED
     assert memory_rows(db, aid) == []
-    assert item_row(db, a)["failure_reason"] == POLICY_COPY_SWEEP
+    r = item_row(db, a)
+    assert r["status"] == "received" and r["failure_reason"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -622,9 +627,9 @@ def test_r13_janitor(fresh):
     n = make_runner(db).janitor()
     assert n == 1
     j = job_row(db, jid)
-    assert j["status"] == "failed" and j["error"] == COPY_DEFAULT
+    assert j["status"] == "failed" and j["error"] == COPY_INTERRUPTED
     r = item_row(db, a)
-    assert r["status"] == "failed" and r["failure_reason"] == POLICY_COPY_SWEEP
+    assert r["status"] == "received" and r["failure_reason"] is None
     assert make_runner(db).janitor() == 0            # idempotent: nothing stale
 
 
@@ -881,7 +886,8 @@ def test_r25b_persistent_reassert_aborts(fresh):
     assert report.action == "aborted"
     assert report.detail["reason"] == "model_output_invalid"
     j = job_row(db, jid)
-    assert j["status"] == "failed" and j["error"] == COPY_DEFAULT
+    assert j["status"] == "failed" and j["error"] == COPY_INTERRUPTED
+    assert item_row(db, a2)["status"] == "received"   # held again (019)
 
 
 def test_r26_contradiction_side_reassert_refused(fresh):
@@ -936,7 +942,8 @@ def test_r27_incomplete_retracted_context_fails_closed(fresh, monkeypatch):
     assert report.action == "aborted"          # fail closed, never synthesize
     assert model.calls == 0                    # model never consulted
     j = job_row(db, jid2)
-    assert j["status"] == "failed" and j["error"] == COPY_DEFAULT
+    assert j["status"] == "failed" and j["error"] == COPY_INTERRUPTED
+    assert item_row(db, a2)["status"] == "received"   # held again (019)
 
 
 # ---------------------------------------------------------------------------
@@ -1092,3 +1099,106 @@ def test_h8_read_paths_are_handle_blind():
                 assert "handle" not in seg, f"{anchor} reads handle"
                 checked += 1
         assert checked >= 1, f"no select found for {anchor}"
+
+
+
+# ---------------------------------------------------------------------------
+# R20 — 019: a read FOOUND could not finish never blames the files. Seen in
+# production on 2026-12-07: the retired model answered 404, the abort swept
+# a good PDF to "failed: Remove it and try again".
+# ---------------------------------------------------------------------------
+
+class OutageModel(sr.ModelClient):
+    """The provider refuses every call, as the retired model did (404)."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, system, user):
+        self.calls += 1
+        raise RuntimeError("NotFoundError: model not found")
+
+
+def mk_explicit_job(db, aid, item_ids):
+    jid = str(uuid.uuid4())
+    db._rows(
+        "insert into jobs (id,agent_id,type,payload) values "
+        "(%s,%s,'synthesize',%s::jsonb) returning id",
+        (jid, aid, json.dumps({"evidence": item_ids})),
+    )
+    return jid
+
+
+def test_r20a_model_outage_holds_files_again(fresh):
+    db = fresh
+    _, aid = mk_agent(db)
+    a = mk_text(db, aid, "Profile", "Ten years leading brand design.")
+    jid = mk_explicit_job(db, aid, [a])
+    model = OutageModel()
+    report = make_runner(db, model=model).run_once()
+    assert report.action == "aborted"
+    assert report.detail["reason"] == "processing_error"
+    assert model.calls == 1
+    j = job_row(db, jid)
+    assert j["status"] == "failed" and j["error"] == COPY_INTERRUPTED
+    r = item_row(db, a)
+    assert r["status"] == "received" and r["failure_reason"] is None
+    assert memory_rows(db, aid) == []
+
+    # the person asks again: the same file is read, nothing to remove first
+    jid2 = mk_explicit_job(db, aid, [a])
+    report = make_runner(
+        db, model=StubModel([model_json(five_grounded(a))])
+    ).run_once()
+    assert report.action == "settled"
+    assert job_row(db, jid2)["status"] == "done"
+    assert item_row(db, a)["status"] == "read"
+
+
+def test_r20b_batch_too_large_still_names_the_files(fresh):
+    # the one abort that is about what was shared keeps the old ending
+    db = fresh
+    _, aid = mk_agent(db)
+    items = [mk_text(db, aid, f"Big {i}", "y" * 95_000) for i in range(5)]
+    mk_job(db, aid)
+    report = make_runner(db, model=StubModel([])).run_once()
+    assert report.detail["reason"] == "batch_too_large"
+    for iid in items:
+        r = item_row(db, iid)
+        assert r["status"] == "failed" and r["failure_reason"] == POLICY_COPY_SWEEP
+
+
+def test_r20c_repair_is_scoped_to_the_retired_model(fresh):
+    # 019's repair returns exactly the rows the old sweep blamed for an
+    # abort on or after 30 November 2026, and nothing else
+    import pathlib
+    db = fresh
+    _, aid = mk_agent(db)
+    blamed = mk_text(db, aid, "Blamed", "good file")
+    old = mk_text(db, aid, "Older", "earlier failure")
+    real = mk_text(db, aid, "Unreadable", "a real verdict")
+    jobs = {}
+    for iid in (blamed, old, real):  # one queued job per agent at a time
+        jid = mk_explicit_job(db, aid, [iid])
+        db._rows("update jobs set status='running', started_at=now() "
+                 "where id=%s returning id", (jid,))
+        db._rows("update evidence_items set status='reading', submitted_in=%s "
+                 "where id=%s returning id", (jid, iid))
+        db.finalize_failed(jid, None)       # the old abort ending
+        jobs[iid] = jid
+    j_old = jobs[old]
+    db._rows("update evidence_items set failure_reason=%s where id=%s returning id",
+             (COPY_UNREADABLE, real))
+    db._rows("update jobs set completed_at='2026-11-20T12:00:00Z' "
+             "where id=%s returning id", (j_old,))
+    assert item_row(db, blamed)["status"] == "failed"
+
+    sql = (pathlib.Path(__file__).parent / "sql" / "019_interrupted_reads.sql").read_text()
+    with db.conn.cursor() as cur:
+        cur.execute(sql)
+
+    b = item_row(db, blamed)
+    assert b["status"] == "received" and b["failure_reason"] is None
+    assert item_row(db, old)["status"] == "failed"          # before the retirement
+    r = item_row(db, real)
+    assert r["status"] == "failed" and r["failure_reason"] == COPY_UNREADABLE
