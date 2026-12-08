@@ -12,8 +12,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent
 # Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
 # wordmark and one plain line, everything else in the credits. The brand
-# colours (7 December): the app's Rose, Day or the device's Dark, and FOOUND's own lens.
-APPROVED_SHA256 = "7221780d440a3ac095b92c116cd3ed1ef2f3f472bfd01c164b459927f168157e"
+# colours: one colour, as in every room of the app (Carlos, 8 December 2026): plum by day,
+# night plum when the device asks for dark, and FOOUND's own lens.
+APPROVED_SHA256 = "cc863b778318e5ac8d88a19755d12537ee22dbc5f796624a011695bbbd17493c"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
@@ -27,12 +28,14 @@ class LandingPublicationTests(unittest.TestCase):
         # R, chosen 2 December: two sizes, one dot one title, credits, six palettes.
         self.assertIn('<p class="r-big r-plain">Your career agent.</p>', text)
         self.assertIn('id="living-dot"', text)
-        # The brand colours: Rose by day, Rose dark when the device asks; the lens for the dots.
-        self.assertIn('--paper:#986259; --ink:#F8F4F2;', text)
-        self.assertIn('--paper:#36172E; --mark:#01BF35;', text)
-        self.assertIn('url(lens/rose-disc.webp)', text)
+        # One colour: plum by day, night plum when the device asks; the lens for the dots.
+        self.assertIn('--paper:#36172E; --ink:#F8F4F2;', text)
+        self.assertIn('--paper:#200B1B; --mark:#00F847;', text)
+        self.assertIn('url(lens/rose-dark-disc.webp)', text)
+        self.assertIn('url(lens/night-disc.webp)', text)
+        self.assertNotIn('#986259', text)
         self.assertIn('href="favicon.ico"', text)
-        for name in ['rose-disc', 'rose-ring', 'rose-halo', 'rose-dark-disc', 'rose-dark-ring', 'rose-dark-halo']:
+        for name in ['rose-dark-disc', 'rose-dark-ring', 'rose-dark-halo', 'night-disc', 'night-ring', 'night-halo']:
             self.assertTrue((ROOT / 'docs' / 'lens' / f'{name}.webp').is_file(), name)
         self.assertNotIn('function foundColour', text)
         self.assertNotIn('Never the same', text)
