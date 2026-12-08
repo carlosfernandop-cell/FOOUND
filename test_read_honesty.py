@@ -540,3 +540,16 @@ def test_synthesis_reads_with_the_hunts_model():
     import synthesis_runner
     assert synthesis_runner.MODEL_ID == job_alerts.CLAUDE_MODEL
     assert synthesis_runner.MODEL_ID != "claude-sonnet-4-5-20250929"
+
+
+def test_open_mirror_counts_rows_without_a_handle():
+    # FND-38: Memory shows deal-breakers that have no handle, so a waiting
+    # deal-breaker keeps the Mirror open and the Brief waits for it (or for
+    # the quiet period), instead of being drafted without the salary floor.
+    import hunt_runner as hr
+    seen = []
+    db = hr.RestDb("https://fixture.invalid", "fixture-key")
+    db._get = lambda path: seen.append(path) or [{"id": "a"}, {"id": "b"}]
+    assert db.open_mirror_count("00000000-0000-4000-8000-000000000001") == 2
+    assert "handle=" not in seen[0]
+    assert "status=eq.active" in seen[0] and "provenance=in.(stated,extracted,inferred)" in seen[0]

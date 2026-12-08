@@ -2710,9 +2710,9 @@ class HuntDb:
 
     def open_mirror_count(self, agent_id: str) -> int:
         """Read-only: how many active memory rows the client can still see
-        awaiting their verdict (provenance stated/extracted/inferred, with a
-        handle, in layers record/self/model — exactly what the Mirror
-        renders). 0 = Mirror settled."""
+        awaiting their verdict (provenance stated/extracted/inferred, in
+        layers record/self/model, with or without a handle: exactly what
+        Memory renders since FND-38). 0 = Mirror settled."""
         raise NotImplementedError
 
     def last_job(self, agent_id: str, job_type: str) -> Optional[dict]:
@@ -2942,13 +2942,15 @@ class RestDb(HuntDb):
 
     def open_mirror_count(self, agent_id: str) -> int:
         # "Open" means the person can still see something awaiting a verdict.
-        # The Mirror shows only rows that carry a handle, in the three hunt
-        # layers; a row without a handle is invisible to them and must not
-        # hold the Brief hostage. Same criterion as the app (mirror.ts).
+        # Since FND-38 Memory shows every active row, with or without a
+        # handle: a deal-breaker usually has none, and it must be confirmed
+        # before the Brief is drafted, or the salary floor and exclusions
+        # never reach the search. Same criterion as the app (mirror.ts).
+        # PROPOSAL_QUIET_MINUTES still lets a person who walks away proceed.
         rows = self._get(
             f"memory?agent_id=eq.{agent_id}&status=eq.active"
             "&provenance=in.(stated,extracted,inferred)"
-            "&handle=not.is.null&layer=in.(record,self,model)&select=id&limit=50")
+            "&layer=in.(record,self,model)&select=id&limit=50")
         return len(rows or [])
 
     def last_job(self, agent_id: str, job_type: str) -> Optional[dict]:
