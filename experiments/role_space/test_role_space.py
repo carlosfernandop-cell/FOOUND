@@ -93,12 +93,16 @@ def oracle_drafter(prompt: str) -> str:
 
 # ---- the current gate, measured -------------------------------------------
 
-def test_current_gate_drops_the_persons_own_seat():
+def test_current_gate_keeps_the_persons_own_seat():
+    # Measured 2026-09-06: the gate dropped these three, the person's own
+    # seat in other words. FND-40 (7 December 2026, Carlos: "widen the
+    # market") adds a design seat's product and brand forms and a head's
+    # director forms, so they now pass; the model still judges membership.
     gate = current_gate()
     assert gate("Head of Design")
-    assert not gate("Head of Product Design")
-    assert not gate("Director of Product Design")
-    assert not gate("VP, Product Design")
+    assert gate("Head of Product Design")
+    assert gate("Director of Product Design")
+    assert gate("VP, Product Design")
 
 
 def test_recall_recovers_every_inside_title_and_beats_the_current_gate():

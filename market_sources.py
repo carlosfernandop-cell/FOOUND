@@ -236,6 +236,31 @@ REGISTRY: tuple[Source, ...] = (
     _s("GitLab",         "greenhouse", "gitlab",       ("remote",),           ("developer tools",)),
     _s("Typeform",       "greenhouse", "typeform",     ("es", "uk", "remote", "eu"), ("saas",)),
     _s("Trustpilot",     "greenhouse", "trustpilot",   ("dk", "us", "uk"),    ("consumer",)),
+    # --- United States (FND-40, 7 December 2026, Carlos: "widen the market").
+    # US consumer, health, media and design-led companies that hire design,
+    # brand and creative leaders. Each board answered with postings through
+    # the Greenhouse API when added; regions are where they hire. -----------
+    _s("Lyft",           "greenhouse", "lyft",         ("us", "ca"),          ("consumer",)),
+    _s("Robinhood",      "greenhouse", "robinhood",    ("us",),               ("fintech", "consumer")),
+    _s("Dropbox",        "greenhouse", "dropbox",      ("us", "remote"),      ("saas",)),
+    _s("Reddit",         "greenhouse", "reddit",       ("us", "remote"),      ("consumer", "media")),
+    _s("Instacart",      "greenhouse", "instacart",    ("us", "ca"),          ("consumer",)),
+    _s("Peloton",        "greenhouse", "peloton",      ("us",),               ("consumer", "health")),
+    _s("The New York Times", "greenhouse", "thenewyorktimes", ("us",),        ("media",)),
+    _s("Gusto",          "greenhouse", "gusto",        ("us", "remote"),      ("saas",)),
+    _s("Asana",          "greenhouse", "asana",        ("us",),               ("saas",)),
+    _s("Airtable",       "greenhouse", "airtable",     ("us",),               ("saas",)),
+    _s("Oscar Health",   "greenhouse", "oscar",        ("us",),               ("health",)),
+    _s("Sprout Social",  "greenhouse", "sproutsocial", ("us",),               ("saas",)),
+    _s("Glossier",       "greenhouse", "glossier",     ("us",),               ("consumer", "beauty")),
+    _s("Zocdoc",         "greenhouse", "zocdoc",       ("us",),               ("health", "consumer")),
+    _s("Maven Clinic",   "greenhouse", "mavenclinic",  ("us", "remote"),      ("health",)),
+    _s("Chime",          "greenhouse", "chime",        ("us",),               ("fintech", "consumer")),
+    _s("Braze",          "greenhouse", "braze",        ("us", "uk"),          ("saas",)),
+    _s("Brex",           "greenhouse", "brex",         ("us",),               ("fintech",)),
+    _s("Affirm",         "greenhouse", "affirm",       ("us", "remote"),      ("fintech", "consumer")),
+    _s("Vercel",         "greenhouse", "vercel",       ("us", "remote"),      ("developer tools",)),
+    _s("sweetgreen",     "greenhouse", "sweetgreen",   ("us",),               ("consumer", "food")),
 )
 
 _REGISTRY_BY_LABEL = {s.label.lower(): s for s in REGISTRY}

@@ -217,6 +217,12 @@ ROLE_SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 
+# A craft's other names in a job title (FND-40). Data, not code.
+_CRAFT_FORMS: dict[str, tuple[str, ...]] = {
+    "design": ("product design", "brand design"),
+}
+
+
 def _generic_variants(f: str) -> list[str]:
     """Move 2: the same shapes ROLE_SYNONYMS hand-writes for №001's seats,
     derived for any seat — so "vp design" also reads "vp, design" and
@@ -229,10 +235,18 @@ def _generic_variants(f: str) -> list[str]:
         rank = words[0]
         craft = " ".join(w for w in words[1:] if w not in ("of", "the"))
         if craft:
-            if rank == "head":
-                out.append(f"head, {craft}")
-            else:
-                out += [f"{rank} {craft}", f"{rank} of {craft}", f"{rank}, {craft}"]
+            # FND-40 (Carlos, 7 December): title variants of a requested seat
+            # count as that seat. A design seat also reads its product and
+            # brand forms ("Head of Product Design"), and a head of a craft
+            # also reads its director forms ("Director of Design").
+            for form in (craft,) + _CRAFT_FORMS.get(craft, ()):
+                if rank == "head":
+                    if form != craft:
+                        out.append(f"head of {form}")
+                    out += [f"head, {form}", f"director of {form}",
+                            f"{form} director", f"director, {form}"]
+                else:
+                    out += [f"{rank} {form}", f"{rank} of {form}", f"{rank}, {form}"]
     if len(words) >= 2 and words[-1] == "director":
         craft = " ".join(words[:-1])
         out += [f"director of {craft}", f"director, {craft}"]
