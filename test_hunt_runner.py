@@ -2412,8 +2412,13 @@ def test_p_compiler_reads_seats_outside_001_vocabulary():
     check("P chief officers", fam("Chief Design Officer") == ["chief design officer"] and fam("Chief Brand Officer") == ["chief brand officer"])
     check("P bare ranks refused", fam("VP") == [] and fam("Director") == [] and fam("Head") == [])
     check("P creative abbreviations still whole titles", fam("Group CD, ECD, Head of Creative") == ["group cd", "ecd", "head of creative"])
-    check("P generic variants for an unknown seat", hr.expand_role_family("vp design") == ["vp design", "vp of design", "vp, design"]
-          and hr.expand_role_family("head of product design") == ["head of product design", "head, product design"])
+    check("P generic variants for an unknown seat", hr.expand_role_family("vp design") == [
+              "vp design", "vp of design", "vp, design",
+              "vp product design", "vp of product design", "vp, product design",
+              "vp brand design", "vp of brand design", "vp, brand design"]
+          and hr.expand_role_family("head of product design") == [
+              "head of product design", "head, product design", "director of product design",
+              "product design director", "director, product design"])
     check("P hand rows untouched for №001's seats", hr.expand_role_family("creative director") == list(hr.ROLE_SYNONYMS["creative director"]))
     c = hr.compile_from_content(N002_BRIEF)
     check("P №002 Brief compiles ready with real families", hr.readiness_of(c) == "ready"

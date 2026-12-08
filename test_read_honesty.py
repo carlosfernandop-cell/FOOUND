@@ -576,3 +576,30 @@ def test_reporting_line_is_not_a_target_role():
         {"title": "WHERE", "subjects": [{"handle": "Where", "lines": ["Remote US."]}]}]},
         "2026-12-08T00:00:00Z", "test")
     assert cfg2["families"] == ["chief product officer"]
+
+
+def test_title_variants_of_a_requested_seat_count():
+    # FND-40, Carlos 7 December: "Head of Product Design", "Director of
+    # Design" and "Head of Brand Design" count as the seat "Head of Design".
+    import hunt_runner as hr
+    inc = hr.expand_role_family("head of design")
+    for title in ("Head of Product Design", "Director of Design", "Design Director",
+                  "Head of Brand Design", "Head, Design"):
+        assert any(p in title.lower() for p in inc), title
+    vp = hr.expand_role_family("vp design")
+    assert any(p in "vp, product design" for p in vp)
+    # a hand-written row stays authoritative (the founding creative seats)
+    assert hr.expand_role_family("head of brand") == list(hr.ROLE_SYNONYMS["head of brand"])
+
+
+def test_widened_market_reaches_a_us_brief():
+    # FND-40: a Chicago / remote US Brief now meets US consumer, health and
+    # media boards, not only Europe's.
+    import market_sources as ms
+    labels = [s.label for s in ms.REGISTRY]
+    assert len(labels) == len(set(labels))
+    slugs = [(s.ats, s.slug) for s in ms.REGISTRY]
+    assert len(slugs) == len(set(slugs))
+    us = {s.label for s in ms.REGISTRY if ms.regions_meet(s.regions, {"us", "remote"})}
+    for name in ("Peloton", "The New York Times", "Glossier", "Oscar Health", "Sprout Social"):
+        assert name in us
