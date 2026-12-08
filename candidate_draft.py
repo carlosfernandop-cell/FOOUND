@@ -11,8 +11,8 @@ publish_candidate. Nothing unconfirmed is ever public, and nothing here
 publishes: a draft is inert until the person acts.
 
 Rules the drafter must keep (they are what the seal promises):
-  · Every chapter and every "trusted with" is grounded in confirmed
-    statement ids. No ground, no line.
+  · Every chapter, "trusted with", education and recognition line is
+    grounded in confirmed statement ids. No ground, no line.
   · Nothing is invented. No references, no quotes in the person's voice,
     no links, no name unless a confirmed statement carries them. Those
     fields are left empty for the person to fill.
@@ -31,6 +31,8 @@ import re
 DRAFT_FORMAT = 1
 MAX_CHAPTERS = 6
 MAX_TRUSTED = 3
+MAX_EDUCATION = 3
+MAX_RECOGNITION = 3
 MAX_LINE_CHARS = 220
 MAX_NARRATIVE_CHARS = 700
 MAX_WORD_CHARS = 40
@@ -65,11 +67,17 @@ def draft_candidate_prompt(context_text: str, rows: list[dict]) -> str:
         "meta (the city only, like \"Berlin\", empty if no statement gives it), grounds.\n"
         "- trusted_with: at most three. Each: word (a short phrase of two to four words, like \"The first hire\"), line (one sentence of evidence), grounds. "
         "Specific to this person; never generic skills.\n"
+        "- education: at most three, newest first, only what statements give. Each: years (like \"2010 to 2012\", or one year), "
+        "degree (the degree or certificate as written, under 80 characters), school (the institution and its city if given), grounds.\n"
+        "- recognition: at most three, newest first: awards, juries, talks, publications, only what statements give. Each: year, "
+        "title (one plain line under 90 characters, like \"Gold, Nordic Product Awards, for Halden checkout\"), grounds. Never infer an award from praise.\n"
         "- languages: like \"EN / SV / DE\", only if statements give them.\n\n"
         "Return ONLY JSON, no other text:\n"
         '{"line": "This is the candidate I work for. ...", "now": "...", "based": "...", "since": "2012", '
         '"chapters": [{"company": "...", "years": "2022 to now", "at_rest": "...", "narrative": "...", "meta": "...", "grounds": ["<id>"]}], '
-        '"trusted_with": [{"word": "...", "line": "...", "grounds": ["<id>"]}], "languages": "..."}'
+        '"trusted_with": [{"word": "...", "line": "...", "grounds": ["<id>"]}], '
+        '"education": [{"years": "2010 to 2012", "degree": "...", "school": "...", "grounds": ["<id>"]}], '
+        '"recognition": [{"year": "2021", "title": "...", "grounds": ["<id>"]}], "languages": "..."}'
     )
 
 
@@ -194,6 +202,23 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
         ln = _clean(t.get("line"), 200)
         if word and ln and grounds:
             trusted.append({"word": word, "line": ln, "grounds": grounds})
+    education = []
+    for e in (obj.get("education") or [])[:MAX_EDUCATION]:
+        if not isinstance(e, dict):
+            continue
+        grounds = [str(g) for g in (e.get("grounds") or []) if str(g) in valid]
+        degree = _clean(e.get("degree"), 80)
+        if degree and grounds:
+            education.append({"years": _years(e.get("years")), "degree": degree,
+                              "school": _clean(e.get("school"), 80), "grounds": grounds})
+    recognition = []
+    for r in (obj.get("recognition") or [])[:MAX_RECOGNITION]:
+        if not isinstance(r, dict):
+            continue
+        grounds = [str(g) for g in (r.get("grounds") or []) if str(g) in valid]
+        title = _clean(r.get("title"), 90)
+        if title and grounds and not _URL.search(title):
+            recognition.append({"year": _years(r.get("year")), "title": title, "grounds": grounds})
     page = {
         "name": [],                      # the person's to type; the door requires it
         "line": line,
@@ -202,6 +227,8 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
         "since": re.sub(r"[^0-9]", "", str(obj.get("since") or ""))[:4],
         "chapters": chapters,
         "trusted_with": trusted,
+        "education": education,          # grounded, confirmed line by line like chapters
+        "recognition": recognition,
         "own_words": "",                 # the person's voice, never the model's
         "work": [],
         "references": [],

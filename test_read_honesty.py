@@ -615,3 +615,38 @@ def test_candidate_years_read_as_words():
     assert cd._place("Berlin · 2022–present") == "Berlin"
     assert cd._place("2021–present") == ""
     assert "{2022" not in cd.draft_candidate_prompt("", [])
+
+
+def test_candidate_education_and_recognition_are_grounded_or_absent():
+    """Education and recognition are FOOUND-written lines like chapters: each
+    must cite a confirmed statement, or it never reaches the page."""
+    import json
+    import candidate_draft as cd
+    ok = "11111111-1111-1111-1111-111111111111"
+    reply = json.dumps({
+        "line": "This is the candidate I work for. Twenty years of brand work.",
+        "chapters": [{"company": "Northwind", "years": "2022 to now", "at_rest": "Head of Design",
+                      "narrative": "Built the team.", "meta": "Berlin", "grounds": [ok]}],
+        "education": [
+            {"years": "2010-2012", "degree": "MA Interaction Design", "school": "Konstfack, Stockholm", "grounds": [ok]},
+            {"years": "2007", "degree": "Invented degree", "school": "Nowhere", "grounds": ["not-an-id"]},
+            {"years": "", "degree": "", "school": "Empty", "grounds": [ok]},
+        ],
+        "recognition": [
+            {"year": "2021", "title": "Gold, Nordic Product Awards, for Halden checkout", "grounds": [ok]},
+            {"year": "2020", "title": "Award nobody gave", "grounds": []},
+            {"year": "2019", "title": "See https://example.com/prize", "grounds": [ok]},
+        ],
+    })
+    page, why = cd.parse_candidate_draft(reply, [ok])
+    assert why == "" and page is not None
+    assert page["education"] == [{"years": "2010 to 2012", "degree": "MA Interaction Design",
+                                  "school": "Konstfack, Stockholm", "grounds": [ok]}]
+    assert [r["title"] for r in page["recognition"]] == ["Gold, Nordic Product Awards, for Halden checkout"]
+    # a reply without them leaves both empty, never absent
+    bare, _ = cd.parse_candidate_draft(json.dumps({"line": "This is the candidate I work for. X.",
+        "chapters": [{"company": "A", "years": "2020", "grounds": [ok]}]}), [ok])
+    assert bare["education"] == [] and bare["recognition"] == []
+    prompt = cd.draft_candidate_prompt("", [])
+    assert "education:" in prompt and "recognition:" in prompt and "Never infer an award from praise" in prompt
+    assert "\u2014" not in prompt and "\u2013" not in prompt
