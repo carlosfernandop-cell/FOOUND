@@ -757,8 +757,24 @@ def _add_unique(dest: list[str], raw: str) -> bool:
 _BARE_RANKS = _ROLE_RANKS | {"vp", "svp", "evp", "director", "head", "chief", "lead", "officer", "manager"}
 
 
+# A reporting line names who the seat answers to, never the seat itself:
+# "design reporting directly to the CEO or Chief Product Officer" must not
+# make FOOUND hunt for CEO roles (seen live on 7 December: the hunt read an
+# "Executive Assistant to the CEO" as the only eligible role for a Head of
+# Design). The clause runs to the end of its sentence or list item.
+_REPORTING_LINE = re.compile(
+    r"\b(?:report(?:s|ing)?|answer(?:s|ing)?)\s+(?:directly\s+|straight\s+)?(?:in)?to\b[^.;\n]*",
+    re.IGNORECASE,
+)
+
+
+def _without_reporting_lines(text: str) -> str:
+    return _REPORTING_LINE.sub(" ", text or "")
+
+
 def _extract_role_families(text: str) -> list[str]:
     found: list[str] = []
+    text = _without_reporting_lines(text)
     for item in _list_items(text):
         fam = _as_family(item)
         if _looks_like_role_title(item) or _looks_like_role_title(fam):
