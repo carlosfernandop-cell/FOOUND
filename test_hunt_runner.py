@@ -2994,7 +2994,8 @@ def test_v_draft_candidate_job_writes_a_grounded_inert_draft():
           and cands[0]["version"] == 1 and cands[0]["content"] == "")
     page = cands[0]["page"]
     check("V ungrounded chapter dropped, years normalised", [c["company"] for c in page["chapters"]] == ["Northwind", "Klarna"]
-          and page["chapters"][1]["years"] == "{2018-22}")
+          and page["chapters"][0]["years"] == "2022 to now" and page["chapters"][1]["years"] == "2018 to 2022"
+          and page["chapters"][0]["meta"] == "Berlin" and page["chapters"][1]["meta"] == "Stockholm", page["chapters"])
     check("V ungrounded trusted-with dropped", [t["word"] for t in page["trusted_with"]] == ["The first hire"])
     check("V nothing invented survives: no references, no own words, no links, no name",
           page["references"] == [] and page["own_words"] == "" and page["links"] == {} and page["name"] == [])
