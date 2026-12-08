@@ -553,3 +553,26 @@ def test_open_mirror_counts_rows_without_a_handle():
     assert db.open_mirror_count("00000000-0000-4000-8000-000000000001") == 2
     assert "handle=" not in seen[0]
     assert "status=eq.active" in seen[0] and "provenance=in.(stated,extracted,inferred)" in seen[0]
+
+
+def test_reporting_line_is_not_a_target_role():
+    # 7 December, test person 002: "design reporting directly to the CEO or
+    # Chief Product Officer" compiled into the families "ceo" and "chief
+    # product officer", and the only eligible role of 7,063 was "Executive
+    # Assistant to the CEO". A reporting line names who the seat answers to.
+    import hunt_runner as hr
+    content = {"chapters": [
+        {"title": "THE MOVE", "subjects": [{"handle": "The seat", "lines": [
+            "Take a seat at the leadership table, with design reporting directly to the CEO or Chief Product Officer."]}]},
+        {"title": "ROLE SPACE", "subjects": [{"handle": "Craft", "lines": ["Head of Design, VP of Design."]}]},
+        {"title": "WHERE", "subjects": [{"handle": "Geography", "lines": ["Chicago, remote US, New York."]}]},
+    ]}
+    cfg = hr.compile_from_content(content, "2026-12-08T00:00:00Z", "test")
+    assert cfg["families"] == ["head of design", "vp design"]
+    assert not any("ceo" in i or "chief" in i for i in cfg["include"])
+    # a seat named outright still counts, and so does a title after a comma
+    cfg2 = hr.compile_from_content({"chapters": [{"title": "ROLE SPACE", "subjects": [
+        {"handle": "Seat", "lines": ["Chief Product Officer, reporting to the CEO."]}]},
+        {"title": "WHERE", "subjects": [{"handle": "Where", "lines": ["Remote US."]}]}]},
+        "2026-12-08T00:00:00Z", "test")
+    assert cfg2["families"] == ["chief product officer"]
