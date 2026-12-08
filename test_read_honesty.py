@@ -603,3 +603,15 @@ def test_widened_market_reaches_a_us_brief():
     us = {s.label for s in ms.REGISTRY if ms.regions_meet(s.regions, {"us", "remote"})}
     for name in ("Peloton", "The New York Times", "Glossier", "Oscar Health", "Sprout Social"):
         assert name in us
+
+
+def test_candidate_years_read_as_words():
+    """Live on 8 December the Candidate editor showed "{2021–}" and the note
+    under it repeated "2021–present". Years are words; the note is the city."""
+    import candidate_draft as cd
+    assert cd._years("{2021–}") == "2021 to now"
+    assert cd._years("{2018–22}") == "2018 to 2022"
+    assert cd._years("2012") == "2012"
+    assert cd._place("Berlin · 2022–present") == "Berlin"
+    assert cd._place("2021–present") == ""
+    assert "{2022" not in cd.draft_candidate_prompt("", [])

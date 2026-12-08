@@ -60,15 +60,15 @@ def draft_candidate_prompt(context_text: str, rows: list[dict]) -> str:
         "Do not list the companies; the chapters do that. Live (2026-09-04): a 360-character itinerary read as a paragraph, not a line.\n"
         "- now: their current seat and company, as a short phrase, if a statement gives it. based: the city, if a statement gives it. "
         "since: the year their career began, if statements give it.\n"
-        "- chapters: the career as houses, newest first, at most six. Each: company (the name only), years (like \"{2022–}\" or \"{2018–22}\"), "
+        "- chapters: the career as houses, newest first, at most six. Each: company (the name only), years (like \"2022 to now\" or \"2018 to 2022\"), "
         "at_rest (the title and one short clause, under 120 characters), narrative (two or three sentences, under 70 words: what they were trusted with and what happened), "
-        "meta (city and years, like \"Berlin · 2022–present\"), grounds.\n"
+        "meta (the city only, like \"Berlin\", empty if no statement gives it), grounds.\n"
         "- trusted_with: at most three. Each: word (a short phrase of two to four words, like \"The first hire\"), line (one sentence of evidence), grounds. "
         "Specific to this person; never generic skills.\n"
         "- languages: like \"EN / SV / DE\", only if statements give them.\n\n"
         "Return ONLY JSON, no other text:\n"
         '{"line": "This is the candidate I work for. ...", "now": "...", "based": "...", "since": "2012", '
-        '"chapters": [{"company": "...", "years": "{2022–}", "at_rest": "...", "narrative": "...", "meta": "...", "grounds": ["<id>"]}], '
+        '"chapters": [{"company": "...", "years": "2022 to now", "at_rest": "...", "narrative": "...", "meta": "...", "grounds": ["<id>"]}], '
         '"trusted_with": [{"word": "...", "line": "...", "grounds": ["<id>"]}], "languages": "..."}'
     )
 
@@ -115,10 +115,35 @@ def _whole_sentences(s: str, limit: int) -> str:
     return s[:ends[0]].strip() if ends else s[:limit].rstrip()
 
 
+_DASHES = "\u2013\u2014\u2012\u2212-"
+_RANGE = re.compile(r"^(\d{4})\s*(?:[" + _DASHES + r"]|to)\s*(\d{4}|\d{2}|present|now|today|current)?$", re.I)
+_YEARISH = re.compile(r"\b\d{4}\s*(?:(?:[" + _DASHES + r"]|to)\s*(?:\d{4}|\d{2}|present|now|today|current)?)?", re.I)
+
+
 def _years(value) -> str:
-    s = re.sub(r"\s+", "", str(value or ""))
-    s = s.strip("{}")
-    return "{" + s[:12] + "}" if s else ""
+    """Career years in words a reader can take in: "2022 to now", "2018 to
+    2022", "2012". The model's older braces and dashes ("{2018–22}") are read
+    and rewritten; anything else is kept as given, without braces."""
+    s = re.sub(r"\s+", " ", str(value or "")).strip().strip("{}").strip()
+    if not s:
+        return ""
+    m = _RANGE.match(s)
+    if not m:
+        return s[:20]
+    start, end = m.group(1), (m.group(2) or "").lower()
+    if not end or end in ("present", "now", "today", "current"):
+        return f"{start} to now"
+    if len(end) == 2:
+        end = start[:2] + end
+    return f"{start} to {end}"
+
+
+def _place(value) -> str:
+    """The note under a chapter is its city. Years already have their own
+    field, so any year or range in the note is dropped with its separators."""
+    s = _YEARISH.sub(" ", str(value or ""))
+    s = re.sub(r"\s+", " ", s).strip(" ·,|;" + _DASHES)
+    return _clean(s, 80)
 
 
 def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
@@ -155,7 +180,7 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
             "years": _years(ch.get("years")),
             "at_rest": _clean(ch.get("at_rest"), 120),
             "narrative": _clean(ch.get("narrative"), MAX_NARRATIVE_CHARS),
-            "meta": _clean(ch.get("meta"), 80),
+            "meta": _place(ch.get("meta")),
             "grounds": grounds,
         })
     if not chapters:
