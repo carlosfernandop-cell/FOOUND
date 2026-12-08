@@ -48,6 +48,9 @@ on:
       - "sql/018_synthesis_request_boundary.sql"
       - "sql/018_rollback.sql"
       - "sql/dev/run_018_harness.sh"
+      - "sql/019_interrupted_reads.sql"
+      - "sql/019_rollback.sql"
+      - "sql/dev/run_019_harness.sh"
       - "synthesis_runner.py"
       - "health_watch.py"
       - ".github/workflows/health.yml"
@@ -314,10 +317,12 @@ jobs:
           FOOUND_017_KEEP_DB: "1"
         run: bash sql/dev/run_017_harness.sh
 
-  # Disposable Postgres. Never production. Proves migration 018 with the REAL
-  # runner against the REAL doors (psycopg2), the first database backed pytest
-  # job; the SQL batteries above stay as they are.
-  migration-018:
+  # Disposable Postgres. Never production. Proves migrations 018 and 019 with
+  # the REAL runner against the REAL doors (psycopg2). The 019 harness applies
+  # 018 and then 019 and runs the same battery as the 018 harness did, plus
+  # R20 (an interrupted read holds the files again). The runner on main needs
+  # the 019 door, so the 018 only harness is no longer run here.
+  migration-019:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -328,7 +333,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: harness
-          POSTGRES_DB: foound_018
+          POSTGRES_DB: foound_019
         ports:
           - 5432:5432
         options: >-
@@ -351,15 +356,15 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y postgresql-client
           pip install requests==2.34.2 pytest==9.1.1 psycopg2-binary==2.9.10 pypdf==3.17.4 python-docx==1.2.0 reportlab==4.4.10
-      - name: Run 018 harness (disposable)
+      - name: Run 019 harness (disposable)
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGUSER: postgres
           PGPASSWORD: harness
-          PGDATABASE: foound_018
-          FOOUND_018_KEEP_DB: "1"
-        run: bash sql/dev/run_018_harness.sh
+          PGDATABASE: foound_019
+          FOOUND_019_KEEP_DB: "1"
+        run: bash sql/dev/run_019_harness.sh
 
   migration-014:
     runs-on: ubuntu-latest

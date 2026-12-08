@@ -151,6 +151,14 @@ class Db:
     def finalize_failed(self, job_id: str, error: Optional[str]) -> dict:
         raise NotImplementedError
 
+    def finalize_interrupted(self, job_id: str) -> dict:
+        """019: a read FOOUND could not finish through its own fault (model or
+        storage outage, engine error, invalid model answer, a dead runner).
+        The files go back to received, unjudged; the job fails with copy that
+        says the problem was FOOUND's. Where 019 is not applied the door
+        refuses the outcome, and the transports fall back to 'failed'."""
+        raise NotImplementedError
+
     def evidence_rows(self, item_ids: list[str]) -> list[dict]:
         raise NotImplementedError
 
@@ -252,6 +260,17 @@ class RestDb(Db):
             {"p_job": job_id, "p_outcome": "failed", "p_error": error},
         )
 
+    def finalize_interrupted(self, job_id):
+        try:
+            return self._rpc(
+                "finalize_synthesis",
+                {"p_job": job_id, "p_outcome": "interrupted", "p_error": None},
+            )
+        except DoorError as e:
+            if e.name != "invalid_outcome":
+                raise
+            return self.finalize_failed(job_id, None)  # before 019
+
     def evidence_rows(self, item_ids):
         # bare UUIDs in the in-list: no quotes, no URL-unsafe characters
         ids = ",".join(item_ids)
@@ -340,6 +359,16 @@ class PgDb(Db):
         return self._door(
             "select finalize_synthesis(%s, 'failed', %s)", (job_id, error)
         )
+
+    def finalize_interrupted(self, job_id):
+        try:
+            return self._door(
+                "select finalize_synthesis(%s, 'interrupted', null)", (job_id,)
+            )
+        except DoorError as e:
+            if e.name != "invalid_outcome":
+                raise
+            return self.finalize_failed(job_id, None)  # before 019
 
     def evidence_rows(self, item_ids):
         return self._rows(
@@ -834,14 +863,24 @@ class Runner:
         self.model = model
 
     # -- janitor ------------------------------------------------------------
+    def _interrupt(self, job_id: str) -> dict:
+        """End a read FOOUND could not finish through its own fault. The
+        files are held again, unjudged (019). A transport without the door
+        (an older test double) ends it the old way."""
+        door = getattr(self.db, "finalize_interrupted", None)
+        if door is None:
+            return self.db.finalize_failed(job_id, None)
+        return door(job_id)
+
     def janitor(self) -> int:
         finalized = 0
         for job in self.db.stale_running_synthesize_jobs(JANITOR_STALE_MINUTES):
             try:
-                fin = self.db.finalize_failed(job["id"], None)  # 007 default copy
+                fin = self._interrupt(job["id"]) or {}
                 log.info(
-                    "janitor finalized job=%s swept=%s",
+                    "janitor finalized job=%s swept=%s released=%s",
                     job["id"], fin.get("swept_reading_items"),
+                    fin.get("released_reading_items"),
                 )
                 finalized += 1
             except DoorError as e:
@@ -941,7 +980,7 @@ class Runner:
             # provider response bodies. Actions logs are public: class only.
             log.error("processing error job=%s class=%s", job["id"], type(exc).__name__)
             try:
-                self.db.finalize_failed(job["id"], None)
+                self._interrupt(job["id"])
                 report.action = "aborted"
                 report.detail["reason"] = "processing_error"
             except DoorError as e:
@@ -1028,8 +1067,9 @@ class Runner:
                         job["id"], attempt, error_hint,
                     )
             if error_hint is not None:
-                # model could not produce a valid epistemic result: abort door
-                self.db.finalize_failed(job["id"], None)
+                # model could not produce a valid epistemic result: the
+                # fault is FOOUND's, so the files are held again (019)
+                self._interrupt(job["id"])
                 report.action = "aborted"
                 report.detail["reason"] = "model_output_invalid"
                 return report

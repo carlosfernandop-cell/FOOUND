@@ -191,6 +191,26 @@ def test_w4_finalize_wire(wire):
     assert body["p_error"] == FROZEN_CLIENT_COPY["batch_too_large"]
 
 
+def test_w4b_interrupted_wire_and_fallback(wire):
+    # 019: an interrupted read asks the door for 'interrupted'; a database
+    # without 019 refuses the outcome and the job still ends, the old way
+    db, fake = wire
+    job = "33333333-3333-4333-8333-333333333333"
+    fake.queue(FakeResponse(200, {"status": "finalized", "outcome": "interrupted"}))
+    db.finalize_interrupted(job)
+    assert json.loads(fake.calls[0]["data"]) == {
+        "p_job": job, "p_outcome": "interrupted", "p_error": None,
+    }
+    fake.queue(FakeResponse(400, {"code": "P0001", "message": "invalid_outcome"}))
+    fake.queue(FakeResponse(200, {"status": "finalized", "outcome": "failed"}))
+    out = db.finalize_interrupted(job)
+    assert out["outcome"] == "failed"
+    assert json.loads(fake.calls[2]["data"])["p_outcome"] == "failed"
+    fake.queue(FakeResponse(400, {"code": "P0001", "message": "job_not_running"}))
+    with pytest.raises(DoorError):
+        db.finalize_interrupted(job)
+
+
 # -- W5 · PostgREST error mapping ------------------------------------------
 
 def test_w5_error_mapping_named_door(wire):
