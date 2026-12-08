@@ -289,14 +289,14 @@
     @media (max-width:640px) { .hero-subject { font-size:clamp(26px,8vw,36px); } .hero-bottom { display:block; } .hero-explain { margin-bottom:28px; } }
 
     /* R, chosen by Carlos on 2 December: extreme restraint. Two sizes, no lines, one dot one title,
-       everything else in the credits. The brand colours (7 December) are the app's Rose, which the app
-       uses for the Door: Day, or Dark when the device asks for it, and FOOUND's own lens for the dots.
+       everything else in the credits. One colour (Carlos, 8 December), the same as every room of the app:
+       plum by day, night plum when the device asks for dark, and FOOUND's own lens for the dots.
        A solid dot (the lens disc) means FOOUND, an outline (the lens ring) means found. */
-    :root { --paper:#986259; --ink:#F8F4F2; --dot:#F8F4F2; --title:#F8F4F2; --mark:#35EA52;
-            --lens-disc:url(lens/rose-disc.webp); --lens-ring:url(lens/rose-ring.webp); --lens-halo:url(lens/rose-halo.webp); }
+    :root { --paper:#36172E; --ink:#F8F4F2; --dot:#F8F4F2; --title:#F8F4F2; --mark:#01BF35;
+            --lens-disc:url(lens/rose-dark-disc.webp); --lens-ring:url(lens/rose-dark-ring.webp); --lens-halo:url(lens/rose-dark-halo.webp); }
     @media (prefers-color-scheme:dark) {
-      :root { --paper:#36172E; --mark:#01BF35;
-              --lens-disc:url(lens/rose-dark-disc.webp); --lens-ring:url(lens/rose-dark-ring.webp); --lens-halo:url(lens/rose-dark-halo.webp); }
+      :root { --paper:#200B1B; --mark:#00F847;
+              --lens-disc:url(lens/night-disc.webp); --lens-ring:url(lens/night-ring.webp); --lens-halo:url(lens/night-halo.webp); }
     }
     ::selection { background:var(--ink); color:var(--paper); }
     body { background:var(--paper); color:var(--ink); transition:background .24s ease, color .24s ease; }
