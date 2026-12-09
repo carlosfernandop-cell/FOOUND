@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent
 # colours: one colour, as in every room of the app (Carlos, 8 December 2026): plum by day,
 # night plum when the device asks for dark, and FOOUND's own lens. The share image
 # (Carlos, 9 December 2026): share.png in day plum, named by og and twitter tags.
-APPROVED_SHA256 = "09ae26a9907981b4295851e2099af02936c8dcdcce76b3851163c4eb75407176"
+# "See Mara's example" opens Mara's example and nothing else (Carlos, 9 December 2026).
+APPROVED_SHA256 = "54682291a02f115019f8037c396ac265d1fc73c8a83f188e364012dfa06971f5"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
@@ -56,7 +57,8 @@ class LandingPublicationTests(unittest.TestCase):
             self.assertNotIn(gone, text)
         self.assertNotIn('id="candidate-showcase"', text)
         self.assertIn('href="https://app.foound.ai/"', text)
-        self.assertIn('href="https://app.foound.ai/candidate/002"', text)
+        self.assertIn('href="https://app.foound.ai/candidate/example"', text)
+        self.assertNotIn('candidate/002', text)
         self.assertNotIn('foound.lovable.app', text)
         self.assertNotIn('{{DISCOVERY_URL}}', text)
 
