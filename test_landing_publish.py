@@ -13,8 +13,9 @@ ROOT = Path(__file__).resolve().parent
 # Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
 # wordmark and one plain line, everything else in the credits. The brand
 # colours: one colour, as in every room of the app (Carlos, 8 December 2026): plum by day,
-# night plum when the device asks for dark, and FOOUND's own lens.
-APPROVED_SHA256 = "cc863b778318e5ac8d88a19755d12537ee22dbc5f796624a011695bbbd17493c"
+# night plum when the device asks for dark, and FOOUND's own lens. The share image
+# (Carlos, 9 December 2026): share.png in day plum, named by og and twitter tags.
+APPROVED_SHA256 = "09ae26a9907981b4295851e2099af02936c8dcdcce76b3851163c4eb75407176"
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
@@ -35,6 +36,13 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertIn('url(lens/night-disc.webp)', text)
         self.assertNotIn('#986259', text)
         self.assertIn('href="favicon.ico"', text)
+        # The share image, 9 December: day plum, 1200 x 630, the landing's own words.
+        self.assertIn('<meta property="og:image" content="https://foound.ai/share.png">', text)
+        self.assertIn('<meta name="twitter:card" content="summary_large_image">', text)
+        share = (ROOT / 'docs' / 'share.png').read_bytes()
+        self.assertEqual(share[:8], b'\x89PNG\r\n\x1a\n')
+        self.assertEqual((int.from_bytes(share[16:20], 'big'), int.from_bytes(share[20:24], 'big')), (1200, 630))
+        self.assertLess(len(share), 1_000_000)
         for name in ['rose-dark-disc', 'rose-dark-ring', 'rose-dark-halo', 'night-disc', 'night-ring', 'night-halo']:
             self.assertTrue((ROOT / 'docs' / 'lens' / f'{name}.webp').is_file(), name)
         self.assertNotIn('function foundColour', text)
