@@ -2233,19 +2233,30 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
     seat_cap = max(1, min(seat_cap, MAX_SEAT_CAP))
 
     # 4. eligibility: ROLE + LOCATION, dedup on role_key ---------------------
+    # Every job that does not pass is counted by the first reason it stopped,
+    # so the edition can show why most of the market rests outside the Brief.
+    # Counting only: who passes is exactly as before.
     eligible: list[dict] = []
     seen: set[str] = set()
+    set_aside = {"title": 0, "place": 0, "twice": 0, "unreadable": 0}
     for job in raw or []:
         if not isinstance(job, dict):
+            set_aside["unreadable"] += 1
             continue
         title = job.get("title") or ""
         loc = job.get("location") or ""
         if not ja.passes_title(agent, title):
+            set_aside["title"] += 1
             continue
         if not ja.passes_location(agent, loc):
+            set_aside["place"] += 1
             continue
         key = role_key(job)
-        if not key or key in seen:
+        if not key:
+            set_aside["unreadable"] += 1
+            continue
+        if key in seen:
+            set_aside["twice"] += 1
             continue
         seen.add(key)
         row = dict(job)
@@ -2461,6 +2472,7 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
     counts = {
         "market_fetched": len(raw or []),
         "eligible": n_eligible,
+        "set_aside": set_aside,
         "excluded": vcounts["excluded"],
         "second_look": vcounts["second_look"],
         "legacy_hits": vcounts["legacy_hits"],
