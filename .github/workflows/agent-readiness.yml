@@ -51,6 +51,10 @@ on:
       - "sql/019_interrupted_reads.sql"
       - "sql/019_rollback.sql"
       - "sql/dev/run_019_harness.sh"
+      - "sql/020_portraits_owner_read.sql"
+      - "sql/020_rollback.sql"
+      - "sql/test_migration_020.sql"
+      - "sql/dev/run_020_harness.sh"
       - "synthesis_runner.py"
       - "health_watch.py"
       - ".github/workflows/health.yml"
@@ -316,6 +320,36 @@ jobs:
           PGDATABASE: foound_017
           FOOUND_017_KEEP_DB: "1"
         run: bash sql/dev/run_017_harness.sh
+
+  migration-020:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: harness
+          POSTGRES_DB: foound_020
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Run 020 harness (disposable)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: harness
+          PGDATABASE: foound_020
+          FOOUND_020_KEEP_DB: "1"
+        run: bash sql/dev/run_020_harness.sh
 
   # Disposable Postgres. Never production. Proves migrations 018 and 019 with
   # the REAL runner against the REAL doors (psycopg2). The 019 harness applies
