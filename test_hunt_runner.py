@@ -1358,6 +1358,28 @@ def test_s_seat_edition_equivalence():
 # L · ledger
 # ---------------------------------------------------------------------------
 
+def test_l_set_aside_counts_every_job_by_its_first_reason():
+    # Counting only: the same jobs pass as before, and every job that does not
+    # pass is counted once, by the first gate that stopped it.
+    raw = [{"title": f"Creative Director {i}", "company": f"Co{i}", "location": "Remote",
+            "url": f"https://x.invalid/cd{i}"} for i in range(4)]
+    raw += [{"title": f"Software Engineer {i}", "company": f"Se{i}", "location": "Remote",
+             "url": f"https://x.invalid/se{i}"} for i in range(3)]
+    raw += [{"title": f"Creative Director L{i}", "company": f"Lo{i}", "location": "Tokyo, Japan",
+             "url": f"https://x.invalid/lo{i}"} for i in range(2)]
+    raw += [dict(raw[0])]          # the same role on a second board
+    raw += ["not a posting"]       # something the market returned that is not a job
+    fits = {f"Creative Director {i}": (80 - i, "w", "p") for i in range(4)}
+    db = MemoryDb()
+    aid = _ready_agent(db, dict(STRUCTURED))
+    db.add_job(aid, "first_edition")
+    _runner(db, raw, score=_score_by_title(fits), read_budget=14).run()
+    c = db.editions[0]["payload"]["counts"]
+    check("L2 eligible unchanged", c["eligible"] == 4, c)
+    check("L2 set aside by reason", c["set_aside"] == {"title": 3, "place": 2, "twice": 1, "unreadable": 1}, c)
+    check("L2 every job counted once", c["market_fetched"] == c["eligible"] + sum(c["set_aside"].values()), c)
+
+
 def test_l_ledger_complete_refusals_five_shown_unread():
     raw = [{"title": f"Creative Director {i:02d}", "company": f"Co{i:02d}", "location": "Remote",
             "url": f"https://x.invalid/{i}"} for i in range(20)]
@@ -1675,7 +1697,8 @@ def test_r_edition_html_contract():
     check("R payload deep kept", p["deep"]["verdict"] == "My view changed: 82 to 80.")
     check("R payload brief_line", p["brief_line"] == "Adobe leads clear of the field.")
     check("R payload counts", {k: v for k, v in p["counts"].items() if k != "sources"} == {
-        "market_fetched": 3, "eligible": 3, "excluded": 0,
+        "market_fetched": 3, "eligible": 3,
+        "set_aside": {"title": 0, "place": 0, "twice": 0, "unreadable": 0}, "excluded": 0,
         "second_look": 0, "legacy_hits": 0, "read": 3,
         "unread": 0, "seated": 2, "refused": 1,
         "model_reads_attempted": 3, "model_reads_failed": 0, "model_reads_remembered": 0}, p["counts"])
