@@ -25,8 +25,9 @@ a provenance block the page renderer ignores.
 """
 from __future__ import annotations
 
-import json
 import re
+
+from draft_json import cited_ids, read_chapters
 
 DRAFT_FORMAT = 1
 MAX_CHAPTERS = 6
@@ -81,31 +82,10 @@ def draft_candidate_prompt(context_text: str, rows: list[dict]) -> str:
     )
 
 
-def _balanced_json_object(text: str) -> dict | None:
-    found = None
-    for m in re.finditer(r"\{", text or ""):
-        depth = 0
-        for i in range(m.start(), len(text)):
-            ch = text[i]
-            if ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    span = text[m.start():i + 1]
-                    if '"chapters"' in span:
-                        try:
-                            cand = json.loads(span)
-                            if isinstance(cand, dict) and "chapters" in cand:
-                                return cand          # the outermost page object wins
-                        except Exception:
-                            pass
-                    break
-    return found
-
-
 def _clean(value, limit: int) -> str:
-    s = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not isinstance(value, str):
+        return ""
+    s = re.sub(r"\s+", " ", value).strip()
     s = s.replace("—", ",").replace("–", "-") if limit < 60 else s.replace("—", ",")
     return s[:limit]
 
@@ -158,18 +138,21 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
     """Strict parse → page in the 015 shape, or (None, reason). Chapters and
     trusted-withs without a valid ground are dropped; links, references,
     quotes and names are never taken from the model."""
-    obj = _balanced_json_object(text or "")
+    obj = read_chapters(text)
     if obj is None:
         # Name the failure so a beat log can tell an empty reply (key, model,
         # network) from a reply that began JSON and never closed it (cut off
         # at the token budget) from prose with no object at all.
-        t = (text or "").strip()
+        t = text.strip() if isinstance(text, str) else ""
         if not t:
             return None, "empty_reply"
         if "{" in t and t.count("{") > t.count("}"):
             return None, "unbalanced_json"
         return None, "no_json"
-    valid = {str(v) for v in (valid_ids or [])}
+    if any(obj.get(key) is not None and not isinstance(obj[key], list)
+           for key in ("trusted_with", "education", "recognition")):
+        return None, "malformed_sections"
+    valid = {str(v): str(v) for v in (valid_ids or [])}
     line = _whole_sentences(_clean(obj.get("line"), MAX_LINE_CHARS * 2), MAX_LINE_CHARS)
     if not line.startswith("This is the candidate I work for"):
         line = ("This is the candidate I work for. " + line).strip() if line else ""
@@ -179,7 +162,7 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
     for ch in (obj.get("chapters") or [])[:MAX_CHAPTERS]:
         if not isinstance(ch, dict):
             continue
-        grounds = [str(g) for g in (ch.get("grounds") or []) if str(g) in valid]
+        grounds = cited_ids(ch.get("grounds"), valid)
         company = _clean(ch.get("company"), MAX_WORD_CHARS)
         if not company or not grounds:
             continue
@@ -197,7 +180,7 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
     for t in (obj.get("trusted_with") or [])[:MAX_TRUSTED]:
         if not isinstance(t, dict):
             continue
-        grounds = [str(g) for g in (t.get("grounds") or []) if str(g) in valid]
+        grounds = cited_ids(t.get("grounds"), valid)
         word = _clean(t.get("word"), MAX_WORD_CHARS)
         ln = _clean(t.get("line"), 200)
         if word and ln and grounds:
@@ -206,7 +189,7 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
     for e in (obj.get("education") or [])[:MAX_EDUCATION]:
         if not isinstance(e, dict):
             continue
-        grounds = [str(g) for g in (e.get("grounds") or []) if str(g) in valid]
+        grounds = cited_ids(e.get("grounds"), valid)
         degree = _clean(e.get("degree"), 80)
         if degree and grounds:
             education.append({"years": _years(e.get("years")), "degree": degree,
@@ -215,7 +198,7 @@ def parse_candidate_draft(text: str, valid_ids) -> tuple[dict | None, str]:
     for r in (obj.get("recognition") or [])[:MAX_RECOGNITION]:
         if not isinstance(r, dict):
             continue
-        grounds = [str(g) for g in (r.get("grounds") or []) if str(g) in valid]
+        grounds = cited_ids(r.get("grounds"), valid)
         title = _clean(r.get("title"), 90)
         if title and grounds and not _URL.search(title):
             recognition.append({"year": _years(r.get("year")), "title": title, "grounds": grounds})

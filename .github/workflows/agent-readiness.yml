@@ -43,6 +43,10 @@ on:
       - "sql/dev/014_harness_stubs.sql"
       - "candidate_context.py"
       - "brief_proposal.py"
+      - "candidate_draft.py"
+      - "draft_json.py"
+      - "queue_clock.py"
+      - ".github/workflows/heartbeat.yml"
       - "sql/005_multiuser.sql"
       - "sql/006_jobs.sql"
       - "sql/018_synthesis_request_boundary.sql"
@@ -74,7 +78,7 @@ jobs:
         run: pip install requests
 
       - name: Everything compiles
-        run: python3 -m py_compile job_alerts.py foound_agent.py foound_state.py hunt_runner.py candidate_context.py brief_proposal.py market_sources.py candidate_draft.py health_watch.py
+        run: python3 -m py_compile job_alerts.py foound_agent.py foound_state.py hunt_runner.py candidate_context.py brief_proposal.py market_sources.py candidate_draft.py draft_json.py queue_clock.py health_watch.py
 
       - name: No one-person literals in the per-agent path
         run: python3 test_no_agent_literals.py job_alerts.py

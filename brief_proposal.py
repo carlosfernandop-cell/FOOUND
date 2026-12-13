@@ -25,8 +25,9 @@ ignores.
 """
 from __future__ import annotations
 
-import json
 import re
+
+from draft_json import cited_ids, read_chapters
 
 CHAPTERS = ("THE MOVE", "ROLE SPACE", "WHERE", "AVOID")
 REQUIRED_CHAPTERS = ("THE MOVE", "ROLE SPACE", "WHERE")
@@ -73,29 +74,12 @@ def draft_brief_prompt(context_text: str, rows: list[dict], feedback: str = "") 
     )
 
 
-def _balanced_json_object(text: str) -> dict | None:
-    """Allow prose or a fence around one complete document. Never salvage a
-    nested example, a partial object, or a second competing document."""
-    if not isinstance(text, str):
-        return None
-    start = text.find("{")
-    if start < 0 or "[" in text[:start]:
-        return None
-    try:
-        obj, end = json.JSONDecoder().raw_decode(text, start)
-    except (ValueError, RecursionError):
-        return None
-    if "{" in text[end:] or not isinstance(obj.get("chapters"), list):
-        return None
-    return obj
-
-
 def parse_brief_draft(text: str, valid_ids) -> tuple[dict | None, str]:
     """Strict parse of the model's reply → Brief content in the app's shape,
     or (None, reason). Grounds are kept only when they name a confirmed id;
     a subject with no valid ground is dropped (the client must not confirm
     a line FOOUND cannot point at)."""
-    obj = _balanced_json_object(text or "")
+    obj = read_chapters(text)
     if obj is None:
         return None, "no_json"
     # Short evidence handles are local to a single request. Only canonical
@@ -105,6 +89,7 @@ def parse_brief_draft(text: str, valid_ids) -> tuple[dict | None, str]:
         for i, row_id in enumerate(valid_ids, 1):
             valid.setdefault(f"m{i}", str(row_id))
     chapters_out = []
+    titles_seen = set()
     for ch in obj.get("chapters") or []:
         if not isinstance(ch, dict):
             continue
@@ -112,6 +97,7 @@ def parse_brief_draft(text: str, valid_ids) -> tuple[dict | None, str]:
         if title not in CHAPTERS or not isinstance(ch.get("subjects"), list):
             continue
         subjects_out = []
+        handles = set()
         for sub in (ch.get("subjects") or [])[:MAX_SUBJECTS_PER_CHAPTER]:
             if (not isinstance(sub, dict) or not isinstance(sub.get("handle"), str)
                     or not isinstance(sub.get("lines"), list)
@@ -125,17 +111,23 @@ def parse_brief_draft(text: str, valid_ids) -> tuple[dict | None, str]:
                 ln = re.sub(r"\s+", " ", str(ln or "")).strip()
                 if ln:
                     lines.append(ln[:MAX_LINE_CHARS])
-            grounds = list(dict.fromkeys(valid[g] for g in sub.get("grounds", [])
-                                         if isinstance(g, str) and g in valid))
+            grounds = cited_ids(sub.get("grounds"), valid)
             if not handle or not lines:
                 continue
             if handle.lower() != "still learning" and not grounds:
                 continue
+            # The app records a decision by (title, handle). A repeated
+            # key would confirm two different claims with a single click.
+            if handle in handles:
+                return None, "duplicate_subject"
+            handles.add(handle)
             subjects_out.append({"handle": handle, "lines": lines, "grounds": grounds})
         if subjects_out:
+            if title in titles_seen:
+                return None, "duplicate_chapter"
+            titles_seen.add(title)
             chapters_out.append({"title": title, "subjects": subjects_out})
-    titles = [c["title"] for c in chapters_out]
-    missing = [t for t in REQUIRED_CHAPTERS if t not in titles]
+    missing = [t for t in REQUIRED_CHAPTERS if t not in titles_seen]
     if missing:
         return None, "missing_chapters:" + ",".join(missing)
     order = {t: i for i, t in enumerate(CHAPTERS)}

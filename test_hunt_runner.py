@@ -30,7 +30,6 @@ from __future__ import annotations
 import os as _os_fixture
 _os_fixture.environ.setdefault("FOOUND_PROFILE_PATH", _os_fixture.path.join(_os_fixture.path.dirname(_os_fixture.path.abspath(__file__)), "tests", "fixtures", "profile_fixture.md"))
 
-import inspect
 import io
 import json
 import re
@@ -2646,6 +2645,18 @@ def test_q_parse_is_strict_and_grounded():
     prose, _ = bp.parse_brief_draft(_draft_json(ids, role_line="Something senior in design leadership.", where_line="Somewhere in Europe with a good design scene."), ids)
     ok2, why2 = bp.check_proposal(prose, hr.compile_from_content, hr.readiness_of)
     check("Q prose ROLE SPACE is caught by the compiler", not ok2 and "ROLE family" in why2)
+
+
+def test_brief_decisions_have_unique_visible_targets():
+    import brief_proposal as bp
+    ids = [str(uuid.uuid4()) for _ in range(4)]
+    body = json.loads(_draft_json(ids))
+    chapter = body["chapters"][0]
+    body["chapters"].append(chapter)
+    assert bp.parse_brief_draft(json.dumps(body), ids) == (None, "duplicate_chapter")
+    body["chapters"].pop()
+    chapter["subjects"].append(dict(chapter["subjects"][0], lines=["Another claim."]))
+    assert bp.parse_brief_draft(json.dumps(body), ids) == (None, "duplicate_subject")
 
 
 def test_brief_handles_are_resolved_and_only_complete_documents_are_read():
