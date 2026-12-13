@@ -2718,6 +2718,46 @@ def test_first_proposal_never_replaces_an_existing_brief_or_uses_retracted_evide
         assert not db.editions and not any(b["state"] == "abandoned" for b in db.briefs.values())
 
 
+def test_queue_clock_deadline_detection_and_recovery():
+    import queue_clock
+    for arrival in range(900):
+        now = [0]
+        result = queue_clock.wait_until(900, lambda: now[0] >= arrival,
+                                        lambda: now[0], lambda n: now.__setitem__(0, now[0] + n))
+        assert arrival <= now[0] <= min(900, arrival + 12)
+        assert result == ("queue" if now[0] < 900 else "clock")
+    now = [0]
+    attempts = []
+    def offline():
+        attempts.append(1)
+        raise TimeoutError("details must never be reported")
+    result = queue_clock.wait_until(900, offline, lambda: now[0], lambda n: now.__setitem__(0, now[0] + n))
+    assert result == "clock" and now[0] == 900 and len(attempts) == 3
+
+
+def test_queue_clock_read_is_bounded_without_job_data():
+    from unittest.mock import patch
+    import queue_clock
+    with patch.dict(hr.os.environ, {"SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_KEY": "synthetic"}), \
+            patch.object(queue_clock.http.client, "HTTPSConnection") as open_connection:
+        connection = open_connection.return_value
+        reply = connection.getresponse.return_value
+        reply.status = 200
+        reply.read.side_effect = [b'[]', b'[{"status":"queued"}]', b'[{"status":"running"}]']
+        assert not queue_clock.pending()
+        assert queue_clock.pending()
+        try:
+            queue_clock.pending()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unexpected response trusted")
+        assert connection.close.call_count == 3
+        method, url = connection.request.call_args.args
+        assert method == "GET" and "select=status&limit=1" in url and "requested_at=gte." in url
+        assert "payload" not in url and "agent_id" not in url
+
+
 def test_runner_status_exposes_handled_failures():
     from unittest.mock import patch
     with patch.dict(hr.os.environ, {"SUPABASE_URL": "https://example.invalid", "SUPABASE_SERVICE_KEY": "synthetic"}), \
