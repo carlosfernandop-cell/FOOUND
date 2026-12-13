@@ -2714,10 +2714,6 @@ class HuntDb:
         Brief's hunt is the day's record."""
         raise NotImplementedError
 
-    def edition_by_id(self, edition_id: str) -> Optional[dict]:
-        raise NotImplementedError
-
-
     def agent_no(self, agent_id: str) -> Optional[int]:
         raise NotImplementedError
 
@@ -2903,22 +2899,6 @@ class RestDb(HuntDb):
     def replace_edition(self, edition_id: str, row: dict) -> None:
         body = {k: v for k, v in row.items() if k not in ("agent_id", "edition_date")}
         self._patch(f"editions?id=eq.{edition_id}", body)
-
-    def edition_by_id(self, edition_id: str) -> Optional[dict]:
-        cols = "id,agent_id,edition_date,brief_version,html,payload,outcome"
-        eid = (edition_id or "").strip()
-        if len(eid) >= 36:
-            rows = self._get(f"editions?id=eq.{eid}&select={cols}&limit=2")
-            return rows[0] if len(rows) == 1 else None
-        bounds = _uuid_prefix_bounds(eid)
-        if not bounds:
-            return None
-        lo, hi = bounds
-        rows = self._get(
-            f"editions?id=gte.{lo}&id=lt.{hi}&select={cols}&limit=2"
-        )
-        return rows[0] if len(rows) == 1 else None
-
 
     def agent_no(self, agent_id: str) -> Optional[int]:
         if not agent_id:
@@ -3420,6 +3400,20 @@ class Runner:
         Console and logs carry counts and enums only."""
         import brief_proposal as bp
         agent_id = job["agent_id"]
+        payload = decoded_job_payload(job)
+        initial = payload.get("first_draft") is True
+        # A racing sweep or a second browser may have already finished. A
+        # first draft request is never permission to replace another draft.
+        def superseded():
+            return self.db.briefs_in_force(agent_id) or self.db.open_mirror_count(agent_id)
+
+        def finish_obsolete():
+            self.db.complete(job["id"])
+            report.action = "noop"
+            return report
+
+        if initial and superseded():
+            return finish_obsolete()
         ja = _import_job_alerts_adapters()
         agent_no = _lookup_agent_no(self.db, agent_id)
         rows = self.db.confirmed_memory(agent_id)
@@ -3430,13 +3424,7 @@ class Runner:
         content, feedback, reason, attempts = None, "", "", 0
         # The client marked subjects of the previous proposal wrong (app payload
         # {"wrong": [{"chapter": ..., "handle": ...}, ...]}): the redraft is told.
-        payload = job.get("payload") or {}
-        if isinstance(payload, str):
-            try:
-                payload = json.loads(payload)
-            except json.JSONDecodeError:
-                payload = {}
-        wrong = payload.get("wrong") if isinstance(payload, dict) else None
+        wrong = payload.get("wrong")
         if isinstance(wrong, list) and wrong:
             named = "; ".join(f"{str(w.get('chapter') or '').strip()} / {str(w.get('handle') or '').strip()}"
                               for w in wrong if isinstance(w, dict))[:400]
@@ -3475,7 +3463,13 @@ class Runner:
         # "FOOUND cannot hunt from this yet" instead of offering to confirm it.
         compiled = compile_from_content(content)
         readiness = readiness_of(compiled)
-        abandoned = self.db.abandon_proposed_briefs(agent_id)
+        if initial:
+            # A person can change a verdict while the model is writing.
+            if superseded() or set(valid_ids) != {str(r.get("id")) for r in self.db.confirmed_memory(agent_id)}:
+                return finish_obsolete()
+            abandoned = 0
+        else:
+            abandoned = self.db.abandon_proposed_briefs(agent_id)
         version = self.db.next_brief_version(agent_id)
         self.db.insert_brief({"agent_id": agent_id, "version": version, "state": "proposed", "content": content,
                               "compiled_config": persistable_compiled(compiled), "readiness": readiness})
@@ -3893,7 +3887,9 @@ def main(argv: list[str] | None = None) -> int:
     reports = runner.run()
     actions = ",".join(r.action for r in reports) or "none"
     log.info("done jobs=%d actions=%s", len(reports), actions)
-    return 0 if all(r.action != "error" for r in reports) else 1
+    # A caught job failure is still a failed delivery. The independent
+    # clock continues via always(), including when this step reports red.
+    return 1 if any(r.action in ("failed", "error") for r in reports) else 0
 
 
 if __name__ == "__main__":

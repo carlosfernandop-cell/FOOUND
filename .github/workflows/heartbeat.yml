@@ -7,8 +7,8 @@
 # not call for.
 #
 # THE CLOCK. GitHub's schedule is best-effort (observed: every 2–4.5 h). So
-# every run ends by handing the beat to its successor: a `clock` job sleeps
-# to the next quarter hour, then dispatches this workflow again with the
+# every run hands the beat to its successor on fresh queued work or the
+# next quarter hour, whichever comes first. It dispatches with the
 # repository's own GITHUB_TOKEN (workflow_dispatch is one of the two events
 # that token may raise). No credential, no person. If several runs overlap
 # (a schedule tick, a manual run, a database wake), only the oldest sleeping
@@ -79,8 +79,7 @@ jobs:
         run: python hunt_runner.py
 
   clock:
-    # The next beat. Sleeps to the next quarter hour, then dispatches this
-    # workflow again. Runs after the beat whatever the beat's outcome, so a
+    # Runs after the beat whatever the beat's outcome, so a
     # failed hunt never stops the clock. Only the oldest sleeping clock among
     # concurrent runs dispatches, so overlapping runs converge to one chain.
     needs: beat
@@ -90,10 +89,22 @@ jobs:
     permissions:
       actions: write
       contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Sleep to the next quarter hour
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          persist-credentials: false
+          sparse-checkout: queue_clock.py
+          sparse-checkout-cone-mode: false
+      - name: Check for queued work until the next quarter hour
+        id: queue
+        if: github.ref == 'refs/heads/main'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python3 queue_clock.py
+      - name: Preserve the regular clock when early pickup is unavailable
+        if: always() && steps.queue.outcome != 'success'
         run: |
           now=$(date +%s)
           next=$(( (now / 900 + 1) * 900 ))
@@ -101,6 +112,10 @@ jobs:
           echo "next beat in ${wait}s"
           sleep "$wait"
       - name: Hand the beat on (oldest clock only)
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ steps.queue.outputs.reason || 'clock' }}
         run: |
           me=${{ github.run_id }}
           oldest=$(gh run list --repo "${{ github.repository }}" --workflow heartbeat.yml \
@@ -110,13 +125,13 @@ jobs:
             echo "an older beat ($oldest) holds the clock; standing down"
             exit 0
           fi
-          gh workflow run heartbeat.yml --repo "${{ github.repository }}" -f reason=clock
+          gh workflow run heartbeat.yml --repo "${{ github.repository }}" -f reason="$REASON"
           echo "next beat dispatched"
           # The daily health check rides this clock once a day, at the 13:15 UTC
           # beat. Its own 13:17 schedule did not fire on 2 or 3 December
           # (GitHub's schedule is best effort); it stays as the independent
           # path in case this chain ever stops. Never blocks the beat.
-          if [ "$(date -u +%H)" = "13" ] && [ $(( 10#$(date -u +%M) / 15 )) -eq 1 ]; then
+          if [ "$REASON" = clock ] && [ "$(date -u +%H)" = "13" ] && [ $(( 10#$(date -u +%M) / 15 )) -eq 1 ]; then
             gh workflow run health.yml --repo "${{ github.repository }}" \
               && echo "daily health check dispatched" \
               || echo "daily health check not dispatched"
