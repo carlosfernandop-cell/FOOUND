@@ -2688,6 +2688,45 @@ def test_brief_cutoff_retries_once_with_grounded_evidence_and_never_starts_searc
     assert db.active_brief(aid) is None and not db.editions
 
 
+def test_first_proposal_never_replaces_an_existing_brief_or_uses_retracted_evidence():
+    for state in ("active", "proposed", "open", "changed", "new", "repeat"):
+        db = MemoryDb()
+        aid = str(uuid.uuid4())
+        db.agent_numbers[aid] = 2
+        for layer, st, src in N002_MEMORY:
+            db.add_memory(aid, [st], layer=layer, source=src)
+        if state in ("proposed", "active"):
+            db.add_brief(aid, N002_BRIEF, state=state)
+        if state == "open":
+            db.add_memory(aid, ["New detail to check."], provenance="stated")
+        calls = []
+
+        def draft(prompt):
+            calls.append(1)
+            if state == "changed":
+                db.memory[aid][0]["status"] = "retracted"
+            return _draft_json(["m1", "m2", "m3", "m4"])
+
+        runner = hr.Runner(db, collector=lambda _: [], today=FROZEN_TODAY, drafter=draft)
+        for turn in range(2 if state == "repeat" else 1):
+            jid = db.add_job(aid, "propose_brief", payload={"first_draft": True})
+            result = runner.run()[0]
+            assert result.action == ("proposed" if state in ("new", "repeat") and not turn else "noop")
+            assert db.jobs[jid]["status"] == "done"
+        assert len(calls) == int(state in ("changed", "new", "repeat"))
+        assert len(db.briefs) == int(state not in ("changed", "open"))
+        assert not db.editions and not any(b["state"] == "abandoned" for b in db.briefs.values())
+
+
+def test_runner_status_exposes_handled_failures():
+    from unittest.mock import patch
+    with patch.dict(hr.os.environ, {"SUPABASE_URL": "https://example.invalid", "SUPABASE_SERVICE_KEY": "synthetic"}), \
+            patch.object(hr.Runner, "run") as run:
+        for action in ("failed", "error", "proposed", "noop", "race"):
+            run.return_value = [hr.RunReport(action="drafted"), hr.RunReport(action=action)]
+            assert hr.main([]) == int(action in ("failed", "error"))
+
+
 def test_q_propose_brief_job_end_to_end():
     db = MemoryDb()
     aid = str(uuid.uuid4()); db.agent_numbers[aid] = 2
