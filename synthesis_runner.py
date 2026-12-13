@@ -44,7 +44,12 @@ from typing import Optional
 # (job_alerts.CLAUDE_MODEL), so one retirement notice covers the whole engine.
 # claude-sonnet-4-5-20250929 was retired on 30 November 2026 and now answers 404.
 MODEL_ID = "claude-sonnet-5"
-MODEL_MAX_OUTPUT_TOKENS = 4096
+# Room for a whole reading of a real CV. At 4096 the first real account's
+# reading (a CV and four answers, 13 December 2026) was cut off mid JSON on
+# both attempts, about 40 s each, and logged as not_json. Output is billed by
+# what the model writes, not by this ceiling. Kept under the SDK's non streaming
+# limit (10 minutes at its assumed rate: 21,333 tokens).
+MODEL_MAX_OUTPUT_TOKENS = 16000
 MODEL_MALFORMED_RETRIES = 1     # one retry with the validation error appended
 MODEL_API_RETRIES = 2           # infrastructure retries with backoff
 STORAGE_FETCH_RETRIES = 2
@@ -433,8 +438,19 @@ class SupabaseStorage(Storage):
 
 
 class ModelClient:
+    # Why the last call stopped and how much it wrote, when the client knows.
+    # "max_tokens" means the answer was cut off at MODEL_MAX_OUTPUT_TOKENS.
+    last_stop: str | None = None
+    last_output_tokens: int | None = None
+
     def complete(self, system: str, user: str) -> str:
         raise NotImplementedError
+
+
+def cut_off(model: "ModelClient") -> bool:
+    """True when the model's last answer stopped at the output ceiling: the
+    JSON is incomplete, and saying so is more honest than not_json."""
+    return getattr(model, "last_stop", None) == "max_tokens"
 
 
 class AnthropicModel(ModelClient):
@@ -453,6 +469,8 @@ class AnthropicModel(ModelClient):
                     system=system,
                     messages=[{"role": "user", "content": user}],
                 )
+                self.last_stop = getattr(msg, "stop_reason", None)
+                self.last_output_tokens = getattr(getattr(msg, "usage", None), "output_tokens", None)
                 return "".join(
                     b.text for b in msg.content if getattr(b, "type", "") == "text"
                 )
@@ -1054,7 +1072,14 @@ class Runner:
                     "Output ONLY the JSON object, exactly as specified."
                 )
                 raw = self.model.complete(SYSTEM_PROMPT, prompt)
+                log.info(
+                    "model answered job=%s attempt=%d stop=%s output_tokens=%s",
+                    job["id"], attempt, getattr(self.model, "last_stop", None),
+                    getattr(self.model, "last_output_tokens", None),
+                )
                 try:
+                    if cut_off(self.model):
+                        raise ValidationError("truncated")
                     memory_entries, reinforce_entries = validate_and_map(
                         raw, set(contents.keys()), existing, retracted
                     )
