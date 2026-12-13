@@ -60,6 +60,7 @@ log = logging.getLogger("hunt_runner")
 DEFAULT_SEAT_CAP = 11
 MAX_SEAT_CAP = 20
 HUNT_JOB_TYPES = ("compile_brief", "refresh_readiness", "first_edition", "propose_brief", "draft_candidate")
+BRIEF_DRAFT_MAX_TOKENS = 8192
 CANDIDATE_DRAFT_MAX_TOKENS = 7000
 
 # The daily edition is made before the person's morning. FOOUND's founding
@@ -2547,14 +2548,17 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
     }
 
 
-def draft_with_model(ja, prompt: str, max_tokens: int = 2500) -> str:
-    """One Messages call for a draft (Brief, Candidate page). Returns the
-    reply text ('' on any failure). Nothing about the reply is logged here.
-    A reply cut off at max_tokens is unbalanced JSON, which the parsers
-    read as no_json — so the budget must fit the shape asked for."""
+def draft_with_model(ja, prompt: str, max_tokens: int = BRIEF_DRAFT_MAX_TOKENS,
+                     *, diagnostics=None) -> str:
+    """One bounded call. Only closed failure codes cross into public logs."""
+    def fail(code):
+        if diagnostics is not None:
+            diagnostics["reason"] = code
+        return ""
+
     key = getattr(ja, "ANTHROPIC_KEY", "") or ""
     if not key:
-        return ""
+        return fail("unconfigured")
     try:
         import requests
         r = requests.post(
@@ -2566,11 +2570,16 @@ def draft_with_model(ja, prompt: str, max_tokens: int = 2500) -> str:
             timeout=180,
         )
         if not r.ok:
-            return ""
-        blocks = (r.json() or {}).get("content", []) or []
-        return "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+            return fail("provider_error")
+        reply = r.json() or {}
+        if reply.get("stop_reason") == "max_tokens":
+            return fail("truncated")
+        blocks = reply.get("content") or []
+        text = "\n".join(b["text"] for b in blocks if isinstance(b, dict)
+                         and b.get("type") == "text" and isinstance(b.get("text"), str))
+        return text if text.strip() else fail("empty_reply")
     except Exception:
-        return ""
+        return fail("transport_error")
 
 
 def _enum_counts(d) -> str:
@@ -3417,7 +3426,6 @@ class Runner:
         ctx = candidate_context(ja, agent_id, agent_no, memory_rows=rows, brief_content=None)
         if ctx.kind != "memory" or not rows:
             raise HuntError("no_candidate_context")   # profile.md is not a source of intent
-        drafter = self.drafter if self.drafter is not None else (lambda prompt: draft_with_model(ja, prompt))
         valid_ids = [str(r.get("id")) for r in rows]
         content, feedback, reason, attempts = None, "", "", 0
         # The client marked subjects of the previous proposal wrong (app payload
@@ -3433,16 +3441,29 @@ class Runner:
             named = "; ".join(f"{str(w.get('chapter') or '').strip()} / {str(w.get('handle') or '').strip()}"
                               for w in wrong if isinstance(w, dict))[:400]
             feedback = f"The client marked these subjects of the previous draft as wrong: {named}. Do not repeat them; write from the confirmed statements only."
+        first_feedback = feedback
         for attempt in (1, 2):
             attempts = attempt
+            prompt = bp.draft_brief_prompt(ctx.text, rows, feedback=feedback)
+            if reason:
+                prompt += "\nReturn one complete JSON object. Use short sentences, plain titles and places, and only the listed m-IDs."
+            diagnostic = {}
             with _silent_stdio():
-                text = drafter(bp.draft_brief_prompt(ctx.text, rows, feedback=feedback))
-            content, reason = bp.parse_brief_draft(text or "", valid_ids)
-            if content is None:
+                text = (self.drafter(prompt) if self.drafter is not None else
+                        draft_with_model(ja, prompt, diagnostics=diagnostic))
+            parsed, reason = bp.parse_brief_draft(text or "", valid_ids)
+            if parsed is None:
+                reason = diagnostic.get("reason", reason)
+                log.info("brief_attempt attempt=%d reason=%s", attempt, reason)
+                if reason == "unconfigured":
+                    break
                 continue
+            content = parsed
             ok, feedback = bp.check_proposal(content, compile_from_content, readiness_of)
             if ok:
                 break
+            if first_feedback:
+                feedback += "\n" + first_feedback
         if content is None:
             log.info("propose_brief job=%s outcome=failed reason=%s attempts=%d", job["id"], reason or "no_json", attempts)
             raise HuntError("proposal_failed")

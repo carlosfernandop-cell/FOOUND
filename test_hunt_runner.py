@@ -2648,6 +2648,46 @@ def test_q_parse_is_strict_and_grounded():
     check("Q prose ROLE SPACE is caught by the compiler", not ok2 and "ROLE family" in why2)
 
 
+def test_brief_handles_are_resolved_and_only_complete_documents_are_read():
+    import brief_proposal as bp
+    ids = [str(uuid.uuid4()) for _ in range(4)]
+    compact = _draft_json(["m1", "m2", "m3", "m4"]).replace("Lead design", "Lead {design")
+    parsed, reason = bp.parse_brief_draft("Here is the draft:\n" + compact, ids)
+    assert reason == ""
+    assert parsed["chapters"][0]["subjects"][0]["grounds"] == [ids[2]]
+    assert parsed["chapters"][0]["subjects"][1]["grounds"] == ids[:2]
+    assert bp.parse_brief_draft(compact, ids[:3])[0] is None
+    for invalid in [compact[:-1], '{"other":' + compact + '}', compact + compact,
+                    '[%s]' % compact, '{"chapters":[{"title":"WHERE","subjects":1}]}']:
+        assert bp.parse_brief_draft(invalid, ids)[0] is None
+
+
+def test_brief_cutoff_retries_once_with_grounded_evidence_and_never_starts_search():
+    from unittest.mock import patch, Mock
+    db = MemoryDb()
+    aid = str(uuid.uuid4())
+    db.agent_numbers[aid] = 2
+    for layer, statement, source in N002_MEMORY:
+        db.add_memory(aid, [statement], layer=layer, source=source)
+    jid = db.add_job(aid, "propose_brief")
+    ja = hr._import_job_alerts_adapters()
+    compact = _draft_json(["m1", "m2", "m3", "m4"])
+    def response(stop):
+        r = Mock(ok=True)
+        r.json.return_value = {"stop_reason": stop, "content": [{"type": "text", "text": compact}]}
+        return r
+    # Even plausible JSON at a cutoff must be discarded.
+    with patch.object(ja, "ANTHROPIC_KEY", "synthetic"), patch(
+            "requests.post", side_effect=[response("max_tokens"), response("end_turn")]) as send:
+        reports = hr.Runner(db, collector=lambda _: [], today=FROZEN_TODAY).run()
+    assert send.call_count == 2
+    assert send.call_args_list[0].kwargs["json"]["max_tokens"] >= 8192
+    assert "Return one complete JSON" in send.call_args.kwargs["json"]["messages"][0]["content"]
+    assert db.jobs[jid]["status"] == "done" and reports[0].action == "proposed"
+    assert len(db.briefs) == 1 and next(iter(db.briefs.values()))["state"] == "proposed"
+    assert db.active_brief(aid) is None and not db.editions
+
+
 def test_q_propose_brief_job_end_to_end():
     db = MemoryDb()
     aid = str(uuid.uuid4()); db.agent_numbers[aid] = 2
@@ -2671,7 +2711,8 @@ def test_q_propose_brief_job_end_to_end():
     check("Q job done", db.jobs[jid]["status"] == "done" and reports[0].action == "proposed", db.jobs[jid])
     check("Q two attempts, feedback carried the compiler's reading", len(prompts) == 2
           and "COULD NOT BE HUNTED" in prompts[1] and "ROLE family" in prompts[1])
-    check("Q prompt grounded in confirmed statements with ids", all(f"[{i}]" in prompts[0] for i in ids)
+    check("Q prompt grounded in confirmed statements with short ids", all(f"[m{i}]" in prompts[0] for i in range(1, len(ids)+1))
+          and all(str(i) not in prompts[0] for i in ids)
           and "Northwind" in prompts[0] and "Candidate Context" in prompts[0])
     briefs = [b for b in db.briefs.values() if b["agent_id"] == aid]
     check("Q one proposed brief, version 1, not active", len(briefs) == 1 and briefs[0]["state"] == "proposed" and briefs[0]["version"] == 1)
