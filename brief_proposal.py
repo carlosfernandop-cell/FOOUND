@@ -41,17 +41,19 @@ def draft_brief_prompt(context_text: str, rows: list[dict], feedback: str = "") 
     """The drafting prompt. `rows` are the confirmed statements with ids so
     the model can ground every line; `feedback` is the compiler's reading of
     a previous draft, when a second pass is needed."""
-    grounded = "\n".join(f"[{r['id']}] ({r['layer']}) {r['statement']}" for r in rows)
+    grounded = "\n".join(f"[m{i}] ({r['layer']}) {r['statement']}" for i, r in enumerate(rows, 1))
     return (
         "You are FOOUND, the personal career agent of one client. Write plainly. Never use em dashes or long dashes anywhere; use commas, colons, or periods instead.\n\n"
         "Draft this client's WORKING BRIEF: the authorization that tells you what to hunt for them. "
         "It is not a profile and not a summary. It is intent, in their own terms, that they will read and confirm or correct.\n\n"
         "Write it ONLY from the confirmed statements below. Every line must be supportable by at least one of them; "
-        "cite the statement ids in `grounds`. If the statements do not say where they want to work or what seat they want, "
+        'cite the short statement ids in "grounds", for example ["m1"]. If the statements do not say where they want to work or what seat they want, '
         "do not invent it: write the WHERE or ROLE SPACE line you can support and add a subject with handle \"Still learning\" "
         "naming what you could not find.\n\n"
         f"CANDIDATE CONTEXT (what they confirmed):\n{context_text}\n\n"
         f"CONFIRMED STATEMENTS WITH IDS:\n{grounded}\n\n"
+        "Keep the JSON compact. Use one short line per subject and cite only the one or two strongest matching IDs. "
+        "Do not include analysis, notes, or the statements themselves in the JSON.\n\n"
         "THE GRAMMAR (fixed):\n"
         "- THE MOVE: what they want to do next, as 2 or 3 short subjects. Handles like \"Lead\", \"Build\", \"The seat\". "
         "Each line one sentence, second person is fine (\"Lead design for a product still being defined.\").\n"
@@ -72,27 +74,20 @@ def draft_brief_prompt(context_text: str, rows: list[dict], feedback: str = "") 
 
 
 def _balanced_json_object(text: str) -> dict | None:
-    """The last brace-balanced object in `text` that names "chapters"."""
-    found = None
-    for m in re.finditer(r"\{", text or ""):
-        depth = 0
-        for i in range(m.start(), len(text)):
-            ch = text[i]
-            if ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    span = text[m.start():i + 1]
-                    if '"chapters"' in span:
-                        try:
-                            cand = json.loads(span)
-                            if isinstance(cand, dict):
-                                found = cand
-                        except Exception:
-                            pass
-                    break
-    return found
+    """Allow prose or a fence around one complete document. Never salvage a
+    nested example, a partial object, or a second competing document."""
+    if not isinstance(text, str):
+        return None
+    start = text.find("{")
+    if start < 0 or "[" in text[:start]:
+        return None
+    try:
+        obj, end = json.JSONDecoder().raw_decode(text, start)
+    except (ValueError, RecursionError):
+        return None
+    if "{" in text[end:] or not isinstance(obj.get("chapters"), list):
+        return None
+    return obj
 
 
 def parse_brief_draft(text: str, valid_ids) -> tuple[dict | None, str]:
@@ -103,25 +98,35 @@ def parse_brief_draft(text: str, valid_ids) -> tuple[dict | None, str]:
     obj = _balanced_json_object(text or "")
     if obj is None:
         return None, "no_json"
-    valid = {str(v) for v in (valid_ids or [])}
+    # Short evidence handles are local to a single request. Only canonical
+    # confirmed row IDs ever leave the parser or enter a stored proposal.
+    valid = {str(v): str(v) for v in (valid_ids or [])}
+    if isinstance(valid_ids, (tuple, list)):
+        for i, row_id in enumerate(valid_ids, 1):
+            valid.setdefault(f"m{i}", str(row_id))
     chapters_out = []
     for ch in obj.get("chapters") or []:
         if not isinstance(ch, dict):
             continue
         title = str(ch.get("title") or "").strip().upper()
-        if title not in CHAPTERS:
+        if title not in CHAPTERS or not isinstance(ch.get("subjects"), list):
             continue
         subjects_out = []
         for sub in (ch.get("subjects") or [])[:MAX_SUBJECTS_PER_CHAPTER]:
-            if not isinstance(sub, dict):
+            if (not isinstance(sub, dict) or not isinstance(sub.get("handle"), str)
+                    or not isinstance(sub.get("lines"), list)
+                    or not isinstance(sub.get("grounds", []), list)):
                 continue
             handle = str(sub.get("handle") or "").strip()[:MAX_HANDLE_CHARS]
             lines = []
             for ln in (sub.get("lines") or [])[:MAX_LINES_PER_SUBJECT]:
+                if not isinstance(ln, str):
+                    continue
                 ln = re.sub(r"\s+", " ", str(ln or "")).strip()
                 if ln:
                     lines.append(ln[:MAX_LINE_CHARS])
-            grounds = [str(g) for g in (sub.get("grounds") or []) if str(g) in valid]
+            grounds = list(dict.fromkeys(valid[g] for g in sub.get("grounds", [])
+                                         if isinstance(g, str) and g in valid))
             if not handle or not lines:
                 continue
             if handle.lower() != "still learning" and not grounds:
