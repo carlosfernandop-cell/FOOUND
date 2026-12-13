@@ -50,7 +50,6 @@ import sys
 import market_sources
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from types import SimpleNamespace
 from typing import Callable, Optional
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 

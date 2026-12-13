@@ -650,3 +650,26 @@ def test_candidate_education_and_recognition_are_grounded_or_absent():
     prompt = cd.draft_candidate_prompt("", [])
     assert "education:" in prompt and "recognition:" in prompt and "Never infer an award from praise" in prompt
     assert "\u2014" not in prompt and "\u2013" not in prompt
+
+
+def test_candidate_draft_whole_document_and_ground_types():
+    import json
+    import candidate_draft as cd
+
+    chapter = {"company": "Sample", "narrative": "Studied the } character.", "grounds": ["a", "a", "unknown"]}
+    body = {"line": "A practitioner.", "chapters": [chapter]}
+    valid = json.dumps(body)
+    page, why = cd.parse_candidate_draft("Known details:\n" + valid, ["a"])
+    assert why == "" and page["chapters"][0]["grounds"] == ["a"]
+    assert page["chapters"][0]["narrative"] == chapter["narrative"]
+    for text in (valid[:-1], valid + valid, '{"other":' + valid, '[' + valid + ']',
+                 valid.replace('{"line":', '{"line":"ignored", "line":'), valid + '[]',
+                 json.dumps(dict(body, chapters=1)), "{" * 2000):
+        assert cd.parse_candidate_draft(text, ["a"])[0] is None
+    for bad in ("a", {"a": True}, 1, True, ["missing"], [None], None):
+        reply = json.dumps(dict(body, chapters=[dict(chapter, grounds=bad)]))
+        assert cd.parse_candidate_draft(reply, ["a"])[0] is None
+    for section in ("education", "recognition", "trusted_with"):
+        for bad in ("text", 1, {}, True):
+            reply = json.dumps({**body, section: bad})
+            assert cd.parse_candidate_draft(reply, ["a"]) == (None, "malformed_sections")
