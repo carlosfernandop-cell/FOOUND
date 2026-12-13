@@ -1155,6 +1155,38 @@ def test_r20a_model_outage_holds_files_again(fresh):
     assert item_row(db, a)["status"] == "read"
 
 
+class CutOffModel(sr.ModelClient):
+    """Every answer stops at the output ceiling mid JSON, as on 13 December 2026."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, system, user):
+        self.calls += 1
+        self.last_stop, self.last_output_tokens = "max_tokens", sr.MODEL_MAX_OUTPUT_TOKENS
+        return '{"statements": [{"statement": "Led design for'
+
+
+def test_r20d_a_cut_off_answer_is_named_and_holds_files_again(fresh, caplog):
+    db = fresh
+    _, aid = mk_agent(db)
+    a = mk_text(db, aid, "Profile", "Ten years leading brand design.")
+    jid = mk_explicit_job(db, aid, [a])
+    model = CutOffModel()
+    with caplog.at_level("INFO", logger=sr.log.name):
+        report = make_runner(db, model=model).run_once()
+    assert report.action == "aborted"
+    assert report.detail["reason"] == "model_output_invalid"
+    assert model.calls == sr.MODEL_MALFORMED_RETRIES + 1
+    assert "reason=truncated" in caplog.text and "reason=not_json" not in caplog.text
+    assert "stop=max_tokens" in caplog.text
+    j = job_row(db, jid)
+    assert j["status"] == "failed" and j["error"] == COPY_INTERRUPTED
+    r = item_row(db, a)
+    assert r["status"] == "received" and r["failure_reason"] is None
+    assert memory_rows(db, aid) == []
+
+
 def test_r20b_batch_too_large_still_names_the_files(fresh):
     # the one abort that is about what was shared keeps the old ending
     db = fresh
