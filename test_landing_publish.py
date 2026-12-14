@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 # The public assets are locked together below after generating the approved grid.
 PUBLIC_HASHES = {
     "index.html": "229b32df3108caaa00a8973001e08b496f6b7b9944c6ecb9750587c03ee90414",
-    "mara-at-work.html": "e46235030f00c5809060842873842a826b182d394552ae6f8cdc3b44ddbfe796",
+    "mara-at-work.html": "26f56d7d29a375ae4674e389e6d4f53f31c88c7924b04c66bea9cfd4bdd9dedf",
     "dot-type.css": "0355495411197b80e03cee4174f402ef90735b8510f474ccaba88f5c55230258",
     "dot-type.js": "f8de919487cb3dfcaf069ad3d0a0dfa486d83ae795b522ac3caf75d1a77622e8",
 }
@@ -63,6 +63,10 @@ class LandingPublicationTests(unittest.TestCase):
             self.assertIn(name, roles)
         self.assertIn('Sample opportunities, not live openings.', text)
         self.assertIn('Example Brief for Mara Lindqvist', text)
+        report = text.split('id="search"', 1)[1].split('</section>', 1)[0]
+        self.assertEqual(report.count('aria-label="6859"'), 1)
+        self.assertIn('Postings checked', report)
+        self.assertNotRegex(re.sub(r'<[^>]+>', '', report), r'6,?859')
         text += landing + (ROOT / 'docs/dot-type.js').read_text() + (ROOT / 'docs/dot-type.css').read_text()
         for forbidden in ('fetch(', 'XMLHttpRequest', 'supabase', 'localStorage', 'lovable.',
                           'sessionStorage', '<form', 'design-review/', 'fonts.googleapis.com', '<video'):
