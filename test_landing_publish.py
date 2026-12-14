@@ -12,8 +12,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent
 # The public assets are locked together below after generating the approved grid.
 PUBLIC_HASHES = {
-    "index.html": "229b32df3108caaa00a8973001e08b496f6b7b9944c6ecb9750587c03ee90414",
-    "mara-at-work.html": "26f56d7d29a375ae4674e389e6d4f53f31c88c7924b04c66bea9cfd4bdd9dedf",
+    "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
+    "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
+    "index.html": "60d45195a502aa310b497bcd6d5b101e5edb27fcd172f50bc89e0f38ac803171",
+    "mara-at-work.html": "5aecc4e9903d46cdc69647d7c58d778a2e50997c2426a3506f0bec708448797a",
     "dot-type.css": "0355495411197b80e03cee4174f402ef90735b8510f474ccaba88f5c55230258",
     "dot-type.js": "f8de919487cb3dfcaf069ad3d0a0dfa486d83ae795b522ac3caf75d1a77622e8",
 }
@@ -35,7 +37,11 @@ class LandingPublicationTests(unittest.TestCase):
         for part in ['--first:1621fr','--second:1706fr','translate(5.45 0)','translate(11.25 0)','translate(6.05 0)','translate(12.1 0)']:
             self.assertIn(part, text)
         self.assertIn('id="how-title"', text)
-        self.assertIn('href="favicon.ico"', text)
+        for page in ("index.html", "mara-at-work.html", "me/index.html", "foound/index.html"):
+            markup = (ROOT / "docs" / page).read_text()
+            self.assertIn("foound-dots.svg", markup)
+            self.assertIn("favicon.ico?v=foound-dots-1", markup)
+        self.assertEqual((ROOT / "docs/foound-dots.svg").read_text().count("<circle "), 14)
         self.assertIn('<meta property="og:image" content="https://foound.ai/share.png">', text)
         self.assertIn('<meta name="twitter:card" content="summary_large_image">', text)
         share = (ROOT / 'docs' / 'share.png').read_bytes()
