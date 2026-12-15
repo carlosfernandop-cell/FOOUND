@@ -141,7 +141,7 @@ jobs:
           test_restdb_wire.py test_no_agent_literals.py test_market_sources.py
           test_edition_authority.py test_hunt_retry.py test_017_harness_safety.py
           test_receipt_recovery.py test_synthesis_deferral.py test_read_honesty.py test_health_watch.py test_public_logs.py
-          test_synthesis_output_room.py experiments
+          test_synthesis_output_room.py test_search_activity.py experiments
 
   # Disposable Postgres. Never production. Proves migration 011 empirically.
   migration-011:
@@ -355,6 +355,18 @@ jobs:
           PGDATABASE: foound_020
           FOOUND_020_KEEP_DB: "1"
         run: bash sql/dev/run_020_harness.sh
+      - name: Search clock and owner activity (same disposable schema)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: harness
+          PGDATABASE: foound_020
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f sql/022_search_activity.sql -f sql/test_migration_022.sql
+          psql -X -v ON_ERROR_STOP=1 -f sql/023_search_recovery.sql -f sql/test_migration_023.sql
+          psql -X -v ON_ERROR_STOP=1 -f sql/023_rollback.sql -f sql/023_search_recovery.sql -f sql/test_migration_023.sql
+          psql -X -v ON_ERROR_STOP=1 -f sql/022_rollback.sql -f sql/022_search_activity.sql -f sql/test_migration_022.sql
 
   # Disposable Postgres. Never production. Proves migrations 018 and 019 with
   # the REAL runner against the REAL doors (psycopg2). The 019 harness applies

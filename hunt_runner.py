@@ -78,6 +78,27 @@ def edition_hour_reached(now: datetime) -> bool:
     except Exception:
         local = now
     return local.hour >= EDITION_HOUR_LOCAL
+
+
+def search_clock(now: datetime, enabled: bool) -> dict:
+    """Daily eligibility windows for this UTC edition day and the next.
+
+    Europe/Berlin sets the gate, never the browser location. Convert each
+    day independently so either daylight saving transition is respected.
+    """
+    from zoneinfo import ZoneInfo
+    now = now.astimezone(timezone.utc)
+    zone = ZoneInfo(EDITION_TIMEZONE)
+
+    def gate(offset):
+        day = now.date() + timedelta(days=offset)
+        local = datetime(day.year, day.month, day.day, EDITION_HOUR_LOCAL, tzinfo=zone)
+        return local.astimezone(timezone.utc).isoformat()
+
+    return {"p_checked_at": now.isoformat(), "p_enabled": enabled,
+            "p_opens_at": gate(0), "p_following_at": gate(1)}
+
+
 MAX_JOBS_PER_RUN = 10
 
 # Move 1 read budget for the private hunt. Fixed for Stage 1 by contract:
@@ -2160,7 +2181,7 @@ def brief_content_hash(content) -> str:
 
 
 ENGINE_REASONS = ("ai", "no_key", "authentication_failed",
-                  "all_model_reads_failed", "no_candidate_context")
+                  "all_model_reads_failed", "no_candidate_context", "no_eligible_roles")
 
 
 def classify_model_failure(ja) -> str:
@@ -2436,14 +2457,16 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
                        "incomplete" if unread else "complete")
 
     # engine reason (enum only) ----------------------------------------------
-    if used_ai:
+    if not n_eligible:
+        engine_reason = "no_eligible_roles"
+    elif used_ai:
         engine_reason = "ai"
     elif not had_key and score is None:
         engine_reason = "no_key"
     elif model_reads["attempted"] and model_reads["failed"] >= model_reads["attempted"]:
         probe = model_probe if model_probe is not None else classify_model_failure
         engine_reason = probe(ja) if model_probe is None else model_probe()
-        if engine_reason not in ENGINE_REASONS or engine_reason == "ai":
+        if engine_reason not in ENGINE_REASONS or engine_reason in ("ai", "no_eligible_roles"):
             engine_reason = "all_model_reads_failed"
     else:
         engine_reason = "all_model_reads_failed"
@@ -2680,6 +2703,9 @@ def live_collect(compiled: dict, scraper_entries=None) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 class HuntDb:
+    def search_enabled(self, agent_id: str) -> bool:
+        raise NotImplementedError
+
     def oldest_queued_hunt_jobs(self, limit: int) -> list[dict]:
         raise NotImplementedError
 
@@ -2853,15 +2879,21 @@ class RestDb(HuntDb):
 
     def complete(self, job_id: str) -> None:
         done = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._patch(f"jobs?id=eq.{job_id}", {
+        self._patch(f"jobs?id=eq.{job_id}&status=eq.running", {
             "status": "done", "completed_at": done, "error": None,
         })
 
     def fail(self, job_id: str, error: str) -> None:
         done = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._patch(f"jobs?id=eq.{job_id}", {
+        self._patch(f"jobs?id=eq.{job_id}&status=eq.running", {
             "status": "failed", "completed_at": done, "error": error,
         })
+
+    def search_enabled(self, agent_id: str) -> bool:
+        rows = self._get(f"agents?id=eq.{agent_id}&select=id,state&limit=1")
+        if not rows or rows[0].get("id") != agent_id or not rows[0].get("state"):
+            raise HuntError("hunt_adapter_failed")
+        return rows[0]["state"] == "at_work"
 
     def active_brief(self, agent_id: str) -> Optional[dict]:
         rows = self._get(
@@ -3216,8 +3248,16 @@ class Runner:
         # Recompute from current Brief.content (authority), never stale config.
         compiled = compile_from_content(brief.get("content") or {})
         compiled, readiness = self._with_person(job["agent_id"], brief, compiled)
+        recovered = (brief.get("readiness") != "ready" and readiness == "ready"
+                     and bool(brief.get("confirmed_at")))
         self.db.write_compile(brief["id"], compiled, readiness)
         self.db.complete(job["id"])
+        # A member explicitly rechecked a previously blocked, approved Brief.
+        # Follow the same consent, deduplication and retry gates as compilation.
+        if recovered and self._is_at_work(job["agent_id"]):
+            if self.db.enqueue_job(job["agent_id"], "first_edition",
+                                   {"brief_version": brief.get("version"), "reason": "readiness_restored"}):
+                report.detail["edition_queued"] = True
         log.info("refreshed job=%s readiness=%s", job["id"], readiness)
         report.action = "refreshed"
         report.readiness = readiness
@@ -3615,6 +3655,13 @@ class Runner:
         return compiled
 
     def _first_edition(self, job: dict, report: RunReport) -> RunReport:
+        # The owner can pause after enqueue. Recheck before collecting data.
+        # The write-time guard in 017 still closes any race during a hunt.
+        if not self.db.search_enabled(job["agent_id"]):
+            self.db.complete(job["id"])
+            report.action = "noop"
+            report.detail["reason"] = "search_inactive"
+            return report
         existing = self.db.editions_for_day(job["agent_id"], self.today)
         brief = self._load_active(job["agent_id"])
         # One edition per day. A day that already has an edition from this
@@ -3685,7 +3732,7 @@ class Runner:
             "edition_date": self.today.isoformat(),
             "brief_version": version,
             "html": result["html"],
-            "payload": result["payload"],
+            "payload": dict(result["payload"], search_job_id=job["id"]),
             "outcome": result["outcome"],
             "delivered_at": now,
         }
@@ -3863,6 +3910,25 @@ def main(argv: list[str] | None = None) -> int:
             runner.dry_run(agent_id, fixture)
         except HuntError as e:
             log.info("dry-run failed error=%s", e.name)
+            return 1
+        return 0
+    if argv == ["--recover-searches"]:
+        try:
+            db = RestDb(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+            settled = db._post("rpc/recover_searches", {})
+            log.info("stale search receipts settled=%d", int(settled))
+        except Exception:
+            log.error("stale search recovery unavailable")
+            return 1
+        return 0
+    if argv == ["--record-search-clock"]:
+        try:
+            clock = search_clock(datetime.now(timezone.utc),
+                                 os.environ.get("FOOUND_DAILY_EDITIONS") == "1")
+            db = RestDb(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+            db._post("rpc/record_search_clock", clock)
+        except Exception:
+            log.error("search clock unavailable")
             return 1
         return 0
     if argv and argv[0] == "--enqueue-daily":
