@@ -10,69 +10,72 @@ from datetime import datetime
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
-# Landing in R, the extreme restraint Carlos chose on 2 December 2026: the
-# wordmark and one plain line, everything else in the credits. The brand
-# colours: one colour, as in every room of the app (Carlos, 8 December 2026): plum by day,
-# night plum when the device asks for dark, and FOOUND's own lens. The share image
-# (Carlos, 9 December 2026): share.png in day plum, named by og and twitter tags.
-# "See Mara's example" opens Mara's example and nothing else (Carlos, 9 December 2026).
-APPROVED_SHA256 = "54682291a02f115019f8037c396ac265d1fc73c8a83f188e364012dfa06971f5"
+# The public assets are locked together below after generating the approved grid.
+PUBLIC_HASHES = {
+    "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
+    "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
+    "index.html": "60d45195a502aa310b497bcd6d5b101e5edb27fcd172f50bc89e0f38ac803171",
+    "mara-at-work.html": "5aecc4e9903d46cdc69647d7c58d778a2e50997c2426a3506f0bec708448797a",
+    "dot-type.css": "0355495411197b80e03cee4174f402ef90735b8510f474ccaba88f5c55230258",
+    "dot-type.js": "f8de919487cb3dfcaf069ad3d0a0dfa486d83ae795b522ac3caf75d1a77622e8",
+}
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
 
 class LandingPublicationTests(unittest.TestCase):
     def test_exact_approved_landing_and_destinations(self):
         landing = (ROOT / "docs/index.html").read_bytes()
-        self.assertEqual(hashlib.sha256(landing).hexdigest(), APPROVED_SHA256)
+        for name, digest in PUBLIC_HASHES.items():
+            self.assertEqual(hashlib.sha256((ROOT / 'docs' / name).read_bytes()).hexdigest(), digest, name)
         text = landing.decode()
         self.assertLess(len(landing), LANDING_BYTES_BUDGET)
         self.assertNotIn('data:image/png', text)
-        # R, chosen 2 December: two sizes, one dot one title, credits, six palettes.
-        self.assertIn('<p class="r-big r-plain">Your career agent.</p>', text)
-        self.assertIn('id="living-dot"', text)
-        # One colour: plum by day, night plum when the device asks; the lens for the dots.
-        self.assertIn('--paper:#36172E; --ink:#F8F4F2;', text)
-        self.assertIn('--paper:#200B1B; --mark:#00F847;', text)
-        self.assertIn('url(lens/rose-dark-disc.webp)', text)
-        self.assertIn('url(lens/night-disc.webp)', text)
-        self.assertNotIn('#986259', text)
-        self.assertIn('href="favicon.ico"', text)
-        # The share image, 9 December: day plum, 1200 x 630, the landing's own words.
+        self.assertIn('<h1>Your career agent.</h1>', text)
+        self.assertEqual(text.count('<circle '), 96)
+        self.assertEqual(text.count('class="wordSpot"'), 8)
+        self.assertEqual(text.count('data-opening='), 8)
+        for part in ['--first:1621fr','--second:1706fr','translate(5.45 0)','translate(11.25 0)','translate(6.05 0)','translate(12.1 0)']:
+            self.assertIn(part, text)
+        self.assertIn('id="how-title"', text)
+        for page in ("index.html", "mara-at-work.html", "me/index.html", "foound/index.html"):
+            markup = (ROOT / "docs" / page).read_text()
+            self.assertIn("foound-dots.svg", markup)
+            self.assertIn("favicon.ico?v=foound-dots-1", markup)
+        self.assertEqual((ROOT / "docs/foound-dots.svg").read_text().count("<circle "), 14)
         self.assertIn('<meta property="og:image" content="https://foound.ai/share.png">', text)
         self.assertIn('<meta name="twitter:card" content="summary_large_image">', text)
         share = (ROOT / 'docs' / 'share.png').read_bytes()
         self.assertEqual(share[:8], b'\x89PNG\r\n\x1a\n')
         self.assertEqual((int.from_bytes(share[16:20], 'big'), int.from_bytes(share[20:24], 'big')), (1200, 630))
         self.assertLess(len(share), 1_000_000)
-        for name in ['rose-dark-disc', 'rose-dark-ring', 'rose-dark-halo', 'night-disc', 'night-ring', 'night-halo']:
-            self.assertTrue((ROOT / 'docs' / 'lens' / f'{name}.webp').is_file(), name)
-        self.assertNotIn('function foundColour', text)
-        self.assertNotIn('Never the same', text)
-        self.assertNotIn('data-palette="', text)
-        self.assertNotIn('id="how-title"', text)
-        # The foot (7 December): the lead and two ways in; no key, no motion controls, no example link.
-        self.assertIn('<p class="r-lead"><span class="ln">Tell it what you’ve done.<br class="m"> And what you want next.</span>', text)
-        self.assertIn('>FOOUND for me →</a>', text)
-        for gone in ['See an example', 'Replay the dot</button>', 'Motion on</button>', 'worth your time<br>', 'not for you']:
-            self.assertNotIn(gone, text)
-        self.assertNotIn('id="candidate-showcase"', text)
-        self.assertIn('href="https://app.foound.ai/"', text)
+        self.assertIn('>Sign in</a>', text)
+        self.assertIn('>Get started ', text)
+        self.assertEqual(text.count('href="https://app.foound.ai/"'), 2)
         self.assertIn('href="https://app.foound.ai/candidate/example"', text)
         self.assertNotIn('candidate/002', text)
-        self.assertNotIn('foound.lovable.app', text)
         self.assertNotIn('{{DISCOVERY_URL}}', text)
 
     def test_approved_mara_example_and_safe_destinations(self):
-        page = (ROOT / "docs/mara-at-work.html").read_bytes()
-        self.assertEqual(hashlib.sha256(page).hexdigest(),
-                         "b2fb007235fb8f2afcb39245459ec28118611df1b5dcea40696070e3f6e15c40")
-        text = page.decode()
-        self.assertIn('href="./#candidate-showcase"', text)
+        import re
+        text = (ROOT / "docs/mara-at-work.html").read_text()
+        landing = (ROOT / "docs/index.html").read_text()
+        self.assertIn('href="https://app.foound.ai/candidate/example"', text)
+        roles = re.findall(r'href="mara-at-work.html#(s-[a-z]+)" class="wordSpot"', landing)
+        self.assertEqual(len(set(roles)), 8)
+        for role in roles:
+            self.assertEqual(text.count('id="' + role + '"'), 1)
+            self.assertIn('href="#'+role+'"', text)
+        for name in ['s-halden','s-ostra']:
+            self.assertIn(name, roles)
         self.assertIn('Sample opportunities, not live openings.', text)
         self.assertIn('Example Brief for Mara Lindqvist', text)
-        for forbidden in ('fetch(', 'XMLHttpRequest', 'supabase', 'localStorage',
-                          'sessionStorage', '<form', 'design-review/',
-                          'fonts.googleapis.com', 'Schibsted'):
+        report = text.split('id="search"', 1)[1].split('</section>', 1)[0]
+        self.assertEqual(report.count('aria-label="6859"'), 1)
+        self.assertIn('Postings checked', report)
+        self.assertNotRegex(re.sub(r'<[^>]+>', '', report), r'6,?859')
+        text += landing + (ROOT / 'docs/dot-type.js').read_text() + (ROOT / 'docs/dot-type.css').read_text()
+        for forbidden in ('fetch(', 'XMLHttpRequest', 'supabase', 'localStorage', 'lovable.',
+                          'sessionStorage', '<form', 'design-review/', 'fonts.googleapis.com', '<video'):
             self.assertNotIn(forbidden, text)
 
     def test_daily_generation_never_overwrites_landing(self):
