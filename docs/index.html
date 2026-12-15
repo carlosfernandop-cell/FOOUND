@@ -19,11 +19,18 @@
 <link rel="icon" type="image/x-icon" href="favicon.ico?v=foound-dots-1" sizes="16x16 32x32 48x48 64x64">
 <link rel="icon" type="image/svg+xml" href="foound-dots.svg" sizes="any">
 <link rel="stylesheet" href="dot-type.css">
+<script>
+  function openGuide() {
+    if (location.hash === '#how') location.replace('/how-it-works/');
+  }
+  openGuide();
+  window.addEventListener('hashchange', openGuide);
+</script>
 <script src="dot-type.js" defer></script>
 </head>
 <body>
 <header class="mast">
-<a class="how" href="#how">How it works</a>
+<a class="how" href="/how-it-works/">How it works</a>
 <nav aria-label="Main"><a href="https://app.foound.ai/">Sign in</a></nav>
 <div class="utility">
    <details class="dotTool"><summary aria-label="Dot controls" title="Replay or resize the dots"><i></i><i></i><i></i></summary>
