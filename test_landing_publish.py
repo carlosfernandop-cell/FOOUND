@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_HASHES = {
     "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
     "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
-    "index.html": "60d45195a502aa310b497bcd6d5b101e5edb27fcd172f50bc89e0f38ac803171",
+    "index.html": "2e8d5715a34daf50b976057fca2db5c72b807b124a11fc9b957bd70e414359c1",
+    "how-it-works/index.html": "3488b25513097b43a62d972051b15dd37160eb464f2e276fec1262f52ef13f6a",
     "mara-at-work.html": "5aecc4e9903d46cdc69647d7c58d778a2e50997c2426a3506f0bec708448797a",
     "dot-type.css": "0355495411197b80e03cee4174f402ef90735b8510f474ccaba88f5c55230258",
     "dot-type.js": "f8de919487cb3dfcaf069ad3d0a0dfa486d83ae795b522ac3caf75d1a77622e8",
@@ -54,6 +55,28 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertIn('href="https://app.foound.ai/candidate/example"', text)
         self.assertNotIn('candidate/002', text)
         self.assertNotIn('{{DISCOVERY_URL}}', text)
+
+    def test_how_it_works_is_public_and_self_contained(self):
+        home = (ROOT / 'docs/index.html').read_text()
+        self.assertIn('href="/how-it-works/">How it works</a>', home)
+        self.assertIn("location.hash === '#how'", home)
+        self.assertIn("location.replace('/how-it-works/')", home)
+        page = (ROOT / 'docs/how-it-works/index.html').read_text()
+        self.assertIn('rel="canonical" href="https://foound.ai/how-it-works/"', page)
+        self.assertNotIn('noindex', page)
+        self.assertIn('href="https://foound.ai/"', page)
+        self.assertIn('class="sign" href="https://app.foound.ai/"', page)
+        self.assertIn('prefers-reduced-motion: reduce', page)
+        for anchor in ('brief', 'search', 'picks'):
+            self.assertIn(f'href="#{anchor}"', page)
+            self.assertIn(f'id="{anchor}"', page)
+        self.assertIn('Show me what you’ve done and where you want to go.<br>I’ll connect the two.', page)
+        self.assertEqual(page.count('<details name="roles">'), 8)
+        self.assertEqual(page.count('<form'), 1)
+        self.assertIn('<form method="dialog"><button>Close</button></form>', page)
+        for forbidden in ('fetch(', 'XMLHttpRequest', 'localStorage', 'sessionStorage',
+                          'supabase', '<input', '<script src=', '<iframe', 'localhost', '127.0.0.1'):
+            self.assertNotIn(forbidden, page)
 
     def test_approved_mara_example_and_safe_destinations(self):
         import re
