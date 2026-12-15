@@ -64,12 +64,29 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python hunt_runner.py --sweep-proposals
+      - name: Close abandoned search claims
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python hunt_runner.py --recover-searches
       - name: Daily editions (only when switched on)
         if: ${{ vars.FOOUND_DAILY_EDITIONS == '1' }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python hunt_runner.py --enqueue-daily
+      # A receipt for the scheduler, independent of individual hunt results.
+      # Never hold up queued work if the status store is unavailable.
+      - name: Record daily search window
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          FOOUND_DAILY_EDITIONS: ${{ vars.FOOUND_DAILY_EDITIONS }}
+        run: python hunt_runner.py --record-search-clock
       - name: Hunt (queued jobs)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

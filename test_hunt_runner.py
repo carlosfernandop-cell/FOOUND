@@ -170,6 +170,9 @@ class MemoryDb(hr.HuntDb):
         self.briefs[bid] = {"id": bid, "compiled_config": None, "readiness": None, **row}
         return bid
 
+    def search_enabled(self, agent_id):
+        return self.agent_state.get(agent_id, "at_work") == "at_work"
+
     def at_work_agents(self):
         return [{"id": aid, "agent_no": n} for aid, n in self.agent_numbers.items()
                 if self.agent_state.get(aid) == "at_work"]
@@ -1511,6 +1514,7 @@ def test_r_h3_empty_edition_is_success():
     check("R3 no job.error", db.jobs[jid].get("error") is None)
     ed = db.editions[0]
     check("R3 outcome empty", ed["outcome"] == "empty")
+    check("R3 zero eligible roles is not a failed model read", ed["payload"]["engine_reason"] == "no_eligible_roles")
     check("R3 payload seats empty", ed["payload"]["seats"] == [])
     check("R3 html empty marker", 'data-edition="empty"' in ed["html"])
     check("R3 html seat-count 0", 'data-seat-count="0"' in ed["html"])
@@ -1925,7 +1929,7 @@ def test_a_engine_reason_enum():
            {"title": "Creative Director B", "company": "B", "location": "Remote", "url": "https://x/b"}]
     ja = hr._import_job_alerts_adapters()
     check("A enum fixed", hr.ENGINE_REASONS == ("ai", "no_key", "authentication_failed",
-                                                "all_model_reads_failed", "no_candidate_context"))
+                                                "all_model_reads_failed", "no_candidate_context", "no_eligible_roles"))
 
     def run(score, model_probe=None, key=None):
         db = MemoryDb()
