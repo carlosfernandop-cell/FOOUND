@@ -971,27 +971,39 @@ function searchLayers(ctx,dot,m){
     return {A,B,C,turn};
   }
   // Only plot the three visible faces, so collinear marks never pile up.
-  function background(ms,axes,s,ink){
-    if(ms<=unfold)return;
-    const {A,B,C}=axes;
-    const open=depth(ms),settled=part(ms,5530,6080);
-    ctx.beginPath();
+  // The projection has reached its final angle before the faces become
+  // visible. Cache their geometry per layout and animate just their ink.
+  function faces({A,B,C},s){
+    const r=radius(s),paths=[];
+    const mark=(path,x,y)=>{
+      path.moveTo(x+r,y);path.arc(x,y,r,0,2*Math.PI);
+    };
+    const top=new Path2D();
     for(let a=-m;a<=m;a++)for(let b=-m;b<=m;b++)
-      dot(a*A[0]+b*B[0],a*A[1]+b*B[1]-m*C[1],radius(s));
-    ctx.globalAlpha=ink*(.092+.298*settled)*part(ms,unfold,unfold+180);
-    ctx.fill();
+      mark(top,a*A[0]+b*B[0],a*A[1]+b*B[1]-m*C[1]);
     for(let z=1;z<=2*m;z++){
-      const reveal=clamp(open-z+1);
-      if(!reveal)break;
       for(let face=0;face<2;face++){
-        ctx.beginPath();
+        const path=new Path2D();
         for(let i=-m;i<=m-face;i++){
           const a=face?i:m,b=face?m:i;
-          dot(a*A[0]+b*B[0],a*A[1]+b*B[1]+(z-m)*C[1],radius(s));
+          mark(path,a*A[0]+b*B[0],a*A[1]+b*B[1]+(z-m)*C[1]);
         }
-        ctx.globalAlpha=ink*reveal*(.09+settled*(face ? .19 : .295))*(1-.38*z/(2*m));
-        ctx.fill();
+        paths.push({path,z,face});
       }
+    }
+    return {top,paths};
+  }
+  function background(ms,axes,layout,ink){
+    if(ms<=unfold)return;
+    const open=depth(ms),settled=part(ms,5530,6080);
+    const {top,paths}=layout.faces??=faces(axes,layout.s);
+    ctx.globalAlpha=ink*(.092+.298*settled)*part(ms,unfold,unfold+180);
+    ctx.fill(top);
+    for(const {path,z,face} of paths){
+      const reveal=clamp(open-z+1);
+      if(!reveal)break;
+      ctx.globalAlpha=ink*reveal*(.09+settled*(face ? .19 : .295))*(1-.38*z/(2*m));
+      ctx.fill(path);
     }
   }
   function draw(ms,layout,still){
@@ -1014,7 +1026,7 @@ function searchLayers(ctx,dot,m){
     const interior=1-part(ms,2635,3030);
     const finish=part(ms,5840,6280);
     const r=mix(Math.max(1,pitch*.032),radius(s),turn);
-    background(ms,axes,s,ink);
+    background(ms,axes,layout,ink);
     if(interior||finish){
       for(let ring=0;ring<m;ring++){
         const light=part(ms,5840+ring*23,6090+ring*23);
@@ -1097,7 +1109,7 @@ const cube=(()=>{
     layout={cx,cy,s,pitch,reachX,reachY,targets};
     scale=Math.min(Math.max(1.6,devicePixelRatio),2.5,Math.sqrt(4600000/(w*h)));
     const px=Math.round(w*scale),py=Math.round(h*scale);
-    if(canvas.width!==px||canvas.height!==py){canvas.width=px;canvas.height=py}
+    layout.px=px;layout.py=py;
   }
   // Four phrases with short rests. The point keeps its size while every
   // nearby mark turns towards it and lengthens on its own grid centre.
@@ -1115,12 +1127,19 @@ const cube=(()=>{
     const radius=Math.max(1,pitch*.032);
     ctx.lineWidth=Math.max(1.25,.04*pitch);
     ctx.lineCap='round';ctx.strokeStyle=ink;
-    ctx.globalAlpha=.29;ctx.beginPath();
-    for(let a=-m;a<=m;a++)for(let b=-m;b<=m;b++)dot(a*pitch,b*pitch,radius);
-    ctx.fill();
+    if(!layout.grid){
+      const grid=layout.grid=new Path2D();
+      for(let a=-m;a<=m;a++)for(let b=-m;b<=m;b++){
+        grid.moveTo(a*pitch+radius,b*pitch);
+        grid.arc(a*pitch,b*pitch,radius,0,2*Math.PI);
+      }
+    }
+    ctx.globalAlpha=.29;ctx.fill(layout.grid);
     if(strength===0)return;
     for(let a=-m;a<=m;a++)for(let b=-m;b<=m;b++){
-      const dx=a-x,dy=b-y,d=Math.hypot(dx,dy);
+      const dx=a-x,dy=b-y;
+      if(Math.abs(dx)>4.9||Math.abs(dy)>4.9)continue;
+      const d=Math.hypot(dx,dy);
       if(d>4.9)continue;
       const weight=part(d,.18,1.12)*(1-part(d,1.2,4.8))*strength;
       if(weight<.01)continue;
@@ -1183,6 +1202,8 @@ const cube=(()=>{
   function resolve(ms,p){
     const {cx,cy,s,targets}=layout;
     const group=study?.leave(ms);
+    if(study&&ms<5120&&layout.hidden)return;
+    layout.hidden=!!study&&group===0;
     for(let i=0;i<kept.length;i++){
       const [col,row,z]=sites[i];
       const [toX,toY,width]=targets[i];
@@ -1212,21 +1233,28 @@ const cube=(()=>{
   function draw(t,overview=false){
     ink=pageInk;
     const ms=t-travel;
-    const {cx,cy,pitch,reachX,reachY}=layout;
+    const {cx,cy,pitch,reachX,reachY,px,py}=layout;
+    if(canvas.width!==px||canvas.height!==py){canvas.width=px;canvas.height=py}
     const p=study?study.depth(ms):depth(ms);
-    ctx.setTransform(scale,0,0,scale,canvas.width/2,canvas.height/2);
-    ctx.clearRect(-canvas.width/(2*scale)-1,-canvas.height/(2*scale)-1,canvas.width/scale+2,canvas.height/scale+2);
-    ctx.fillStyle=ink;
-    if(ms<=2480)field(ms);
-    else if(study)study.draw(ms,layout,motion.matches||overview);
-    else volume(ms,p);
+    const still=motion.matches||overview;
+    const cleared=study&&!still&&study.leave(ms)>0;
+    // After the last plane vanishes only the eight DOM points are moving.
+    if(!cleared||!layout.cleared){
+      ctx.setTransform(scale,0,0,scale,canvas.width/2,canvas.height/2);
+      ctx.clearRect(-canvas.width/(2*scale)-1,-canvas.height/(2*scale)-1,canvas.width/scale+2,canvas.height/scale+2);
+      ctx.fillStyle=ink;
+      if(ms<=2480)field(ms);
+      else if(study)study.draw(ms,layout,still);
+      else volume(ms,p);
+      layout.cleared=cleared;
+    }
     resolve(ms,p);
     ctx.globalAlpha=1;
     // During the close-up we read 361 jobs. Once the sheet tilts, each
     // additional 361 jobs correspond to exactly one layer of travel.
     const count=Math.round(perLayer*(part(ms,0,2390)+p));
     if(count!==shown){
-      total.textContent=fmt.format(count);
+      total.firstChild.data=fmt.format(count);
       if(count===1||shown===1)unit.textContent=count===1?'posting':'postings';
       shown=count;
     }
@@ -1281,15 +1309,17 @@ function line(root,from,to,amount=.24){
 const reader=(()=>{
   const page=$('.page'), paper=$('.text-window',page), agent=$('#brief .agent');
   const makeCanvas=()=>document.createElement('canvas');
-  const screen=makeCanvas(), ball=makeCanvas(), type=makeCanvas(), soft=makeCanvas();
+  const screen=makeCanvas(), ball=makeCanvas(), type=makeCanvas();
+  const paperBody=document.createElement('div');
+  paperBody.style.position='relative';
   const film=screen.getContext('2d'), glass=ball.getContext('2d');
   const frameCount=motionData.length;
-  screen.setAttribute('aria-hidden','true');
-  screen.className='print';
+  paperBody.setAttribute('aria-hidden','true');
+  paperBody.className='print';
   ball.className='optics';
   const sheet=$('.cv',paper),head=$('.head',sheet);
   agent.append(ball);
-  sheet.append(screen);
+  sheet.append(paperBody);
   const duration=7700;
   const textWidth=710;
   const family='"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -1309,9 +1339,16 @@ const reader=(()=>{
     const a=motionData[i],b=motionData[Math.min(i+1,frameCount-1)];
     return a.map((v,k)=>mix(v,b[k],frame-i)/10);
   };
+  // A local typed-array loop avoids consulting the DOM and the global
+  // texture binding for every single pixel of both prints.
+  function extractAlpha(dest,offset,rgba){
+    const n=rgba.length;
+    for(let i=3;i<n;i+=4)dest[offset++]=rgba[i];
+  }
   function layout(m){
     const layoutKey=[m.w,m.h,devicePixelRatio].join('/');
-    if(metrics?.layoutKey===layoutKey)return;
+    if(metrics?.layoutKey===layoutKey){m.unit=metrics.unit;return}
+    dropPrint();
     const side=m.w<510?36:54;
     const width=textWidth+side*2;
     const gutter=m.w<510?Math.max(15,m.w*.043):m.w<762?32:Math.min(200,m.w*.19);
@@ -1325,6 +1362,7 @@ const reader=(()=>{
     const meas=type.getContext('2d',{willReadFrequently:true});
     let y=pitch*.18;
     rows=[];
+    const widths=new Map();
     const print=(text,kind='text',x=0,alignEnd=false)=>{
       const size=font*({heading:1.14,employer:1.03,date:.91,text:1})[kind];
       const weight=kind==='employer'||kind==='heading'?600:400;
@@ -1332,7 +1370,13 @@ const reader=(()=>{
       meas.font=face;meas.letterSpacing='0px';
       const spacing=size*(weight===600?-.038:-.015);
       const offsets=[0];
-      for(let j=0;j<text.length;j++)offsets.push(offsets[j]+meas.measureText(text[j]).width+spacing);
+      if(!widths.has(face))widths.set(face,new Map());
+      const advances=widths.get(face);
+      for(let j=0;j<text.length;j++){
+        const char=text[j];
+        if(!advances.has(char))advances.set(char,meas.measureText(char).width);
+        offsets.push(offsets[j]+advances.get(char)+spacing);
+      }
       let start=0;
       while(start<text.length){
         let end=start+1;
@@ -1372,15 +1416,22 @@ const reader=(()=>{
     scrollLine=readingPath();
     const resolution=Math.min(2.2,4050/height,Math.max(1.03,unit*Math.max(devicePixelRatio,1.7)));
     metrics={layoutKey,width,height,unit,resolution,side};
-    screen.width=Math.ceil(width*resolution);
-    screen.height=Math.ceil(height*resolution);
-    screen.style.width=width+'px';
-    screen.style.height=height+'px';
-    metrics.start=screen.getBoundingClientRect().top-sheet.getBoundingClientRect().top;
+    m.unit=unit;
+    paperBody.style.width=width+'px';
+    paperBody.style.height=height+'px';
+    metrics.start=paperBody.getBoundingClientRect().top-sheet.getBoundingClientRect().top;
     texel=Math.min(2.3,42/font,4050/height);
-    type.width=soft.width=Math.ceil(textWidth*texel);
-    type.height=soft.height=Math.ceil(height*texel);
-    const tc=meas;
+  }
+  // A direct visit to Search or Picks needs the sheet dimensions only.
+  // Recreate the print on replay, after measuring the unscaled identity.
+  function prepare(){
+    const {width,height,resolution,side}=metrics;
+    cv.style.transform='none';
+    screen.width=Math.ceil(width*resolution);
+    const fullHeight=Math.ceil(height*resolution);
+    type.width=Math.ceil(textWidth*texel);
+    type.height=Math.ceil(height*texel);
+    const tc=type.getContext('2d',{willReadFrequently:true});
     tc.setTransform(texel,0,0,texel,0,0);
     tc.letterSpacing='0px';tc.textBaseline='middle';
     for(const r of rows){
@@ -1397,7 +1448,9 @@ const reader=(()=>{
     const pixels=tc.getImageData(0,0,type.width,type.height).data;
     printIdentity();
     const offset=metrics.header*type.width;
-    for(let i=0;i<type.width*type.height;i++)texture[offset+i]=pixels[4*i+3];
+    extractAlpha(texture,offset,pixels);
+    const soft=makeCanvas();
+    soft.width=type.width;soft.height=type.height;
     const haze=soft.getContext('2d');
     if('filter' in haze){
       haze.filter='blur('+(texel*font*.092)+'px)';
@@ -1406,8 +1459,70 @@ const reader=(()=>{
       haze.globalAlpha=1/12;
       for(let i=0;i<12;i++)haze.drawImage(type,3*Math.cos(i*.524),3*Math.sin(i*.524));
     }
+    // Resolve fractional type positions and scale once. The playback pass
+    // blends aligned source pixels instead of resampling the page every frame.
+    const left=Math.floor(side*resolution);
+    const right=Math.ceil((side+textWidth)*resolution);
+    metrics.inkWidth=type.width;metrics.inkHeight=type.height;
+    metrics.marginPx=left;
+    const strips=metrics.strips=[];
+    for(const r of rows){
+      if(r.kind==='date')continue;
+      const y=r.y-pitch*.5, y0=Math.round(y*resolution);
+      r.strip={cy:r.y,y,y0,h:Math.round((y+pitch)*resolution)-y0};
+      strips.push(r.strip);
+    }
+    const stride=width/screen.width, step=height/fullHeight;
+    metrics.step=step;
+    // Composite the two prints, with the same pixel grid as the original sheet.
+    for(const line of strips){
+      for(const key of ['sharp','blur']){
+        const c=line[key]=makeCanvas();
+        const {y,y0,h}=line;
+        c.width=right-left;c.height=h;
+        c.style.cssText='position:absolute;will-change:opacity;top:0;left:0;width:'+c.width+'px;height:'+h+'px;transform-origin:0 0;transform:matrix('+stride+',0,0,'+step+','+left*stride+','+y0*step+')';
+        const ctx=c.getContext('2d');
+        ctx.setTransform(resolution,0,0,resolution,side*resolution-left,-y0);
+        ctx.drawImage(key==='sharp'?type:soft,0,y*texel,textWidth*texel,pitch*texel,0,y,textWidth,pitch);
+        paperBody.append(c);
+      }
+    }
+
+    type.width=type.height=soft.width=soft.height=1;
     contacts=touches();
     selections=auxiliary();
+    // Bound the moving ink by the union of all active words, cursors and
+    // letter trajectories in each time slice. The overlay always shares the
+    // original physical pixel grid, including at noninteger display ratios.
+    const ranges=Array.from({length:Math.floor(duration/100)+1},()=>[height,0]);
+    const include=(ms,y)=>{
+      const range=ranges[Math.floor(ms/100)];
+      range[0]=Math.min(range[0],y-2*pitch);
+      range[1]=Math.max(range[1],y+2*pitch);
+    };
+    for(let ms=0;ms<=duration;ms+=10)include(ms,scrollLine(ms)+(poseAt(ms)[1]-500)*.82);
+    for(const item of [...contacts,...selections]){
+      const from=item.from??item.time-160;
+      const to=item.end!==undefined?item.end+item.hold+650:item.time+item.draw+1380;
+      for(let ms=Math.max(0,Math.floor(from/100)*100);ms<=Math.min(to,duration);ms+=100)
+        for(const {row} of item.parts)include(ms,rows[row].y);
+    }
+    const band=Math.min(fullHeight,Math.ceil(Math.max(...ranges.map(([a,b])=>b-a))*resolution)+2);
+    metrics.bands=ranges.map(([a])=>Math.min(fullHeight-band,Math.max(0,Math.floor(a*resolution))));
+    screen.height=band;
+    metrics.stride=stride;
+    screen.style.cssText='position:absolute;top:0;left:0;will-change:transform;transform-origin:0 0;width:'+screen.width+'px;height:'+band+'px';
+    paperBody.append(screen);
+  }
+  function dropPrint(){
+    resetOptics();
+    if(!metrics?.strips)return;
+    // Release the high-density backing surfaces as soon as the sheet exits.
+    for(const c of paperBody.children)c.width=c.height=1;
+    paperBody.replaceChildren();
+    for(const r of rows)r.strip=null;
+    metrics.strips=printed=texture=contacts=selections=null;
+    metrics.ink=false;
   }
   // Measure the live header on this sheet, including its actual typography.
   // The same marks drive the lens path, the ink sweep and the refraction.
@@ -1429,8 +1544,8 @@ const reader=(()=>{
     }
     metrics.header=header.height;
     const alpha=ctx.getImageData(0,0,header.width,header.height).data;
-    texture=new Uint8ClampedArray(type.width*(header.height+type.height));
-    for(let i=0;i<header.width*header.height;i++)texture[i]=alpha[4*i+3];
+    texture=new Uint8Array(type.width*(header.height+type.height));
+    extractAlpha(texture,0,alpha);
   }
   // Use the line positions after wrapping. A short phone line and a long
   // desktop line should reach the same part of the story at the same time.
@@ -1581,13 +1696,9 @@ const reader=(()=>{
       film.fillStyle=tone(0,.15);film.fill();
     }
   }
-  function textPass(ms,cx,cy,zoom){
-    const {width,height,side,resolution}=metrics;
-    film.setTransform(resolution,0,0,resolution,0,0);
-    film.clearRect(0,0,width,height);
-    film.translate(side,0);
-    film.textBaseline='middle';
-    film.font=font+'px '+family;
+  function textPass(ms,cx,cy,zoom,minY,maxY){
+    const {side,resolution}=metrics;
+
     const pointers=[],streams=[];
     // The moving plane of focus is broad in x and falls away faster in y.
     // Mix a sharp and a defocused print, then let the page fade into paper.
@@ -1608,23 +1719,33 @@ const reader=(()=>{
       film.fillStyle='#ffffff';film.fillRect(x-1,r.y-pitch,w+2,2*pitch);
       film.globalAlpha=strength*visibility;
       film.fillStyle=underlay;film.fillRect(x-1,r.y-pitch,w+2,2*pitch);
-      const y=r.y-pitch/2;
-      film.drawImage(type,0,y*texel,textWidth*texel,pitch*texel,0,y,textWidth,pitch);
+      // Stamp only the intersected line. The mask already has the
+      // fractional wipe edge. The ink is a one-to-one pixel copy.
+      film.resetTransform();
+      film.drawImage(r.strip.sharp,metrics.marginPx,r.strip.y0-top);
       film.restore();
     };
-    for(const [i,r] of rows.entries()){
-      const y=r.y-pitch/2;
-      if(r.kind==='date')continue;
-      const dist=Math.abs(r.y-cy)/pitch;
-      const blur=part(dist,2.2,9.8)*zoom*.89;
-      const opacity=fade(textWidth*.5,r.y);
-      if(opacity<.004)continue;
-      const strip=[0,y*texel,textWidth*texel,pitch*texel,0,y,textWidth,pitch];
-      if(blur<1){film.globalAlpha=opacity*(1-blur);film.drawImage(type,...strip)}
-      if(blur>0){film.globalAlpha=opacity*blur;film.drawImage(soft,...strip)}
+    for(const line of metrics.strips){
+      if(line.cy<minY||line.cy>maxY)continue;
+      const y=line.cy;
+      const blur=part(Math.abs(y-cy)/pitch,2.2,9.8)*zoom*.89;
+      const opacity=fade(textWidth*.5,y);
+      const sharp=opacity*(1-blur),soft=opacity*blur;
+      if(sharp!==line.a){line.sharp.style.opacity=sharp;line.a=sharp}
+      if(soft!==line.b){line.blur.style.opacity=soft;line.b=soft}
     }
+    if(zoom<.72||ms<0){
+      if(metrics.ink){film.resetTransform();film.clearRect(0,0,screen.width,screen.height);metrics.ink=false}
+      return;
+    }
+    const top=metrics.bands[Math.floor(ms/100)];
+    screen.style.transform='translateZ(0) matrix('+metrics.stride+',0,0,'+metrics.step+',0,'+top*metrics.step+')';
+    metrics.ink=true;
+    film.resetTransform();film.clearRect(0,0,screen.width,screen.height);
+    film.setTransform(resolution,0,0,resolution,resolution*side,-top);
+    film.textBaseline='middle';
+    film.font=font+'px '+family;
     film.globalAlpha=1;
-    if(zoom<.72||ms<0)return;
     for(const {from,end,parts,point,chars,hold} of contacts){
       if(ms<from||ms>end+hold+650)continue;
       const u=part(ms,from,from+Math.min(338,125+chars*8));
@@ -1688,93 +1809,175 @@ const reader=(()=>{
   // middle magnifies, the shoulders compress, and the outer edge catches light.
   const edge=304;
   ball.width=ball.height=edge;
-  const warped=makeCanvas();warped.width=warped.height=edge;
-  const warp=warped.getContext('2d'),image=warp.createImageData(edge,edge);
-  const mapX=new Float32Array(edge*edge),mapY=new Float32Array(edge*edge);
-  const power=new Float32Array(edge*edge);
-  for(let y=0;y<edge;y++)for(let x=0;x<edge;x++){
-    const i=y*edge+x;
-    const a=(x+.5)*2/edge-1,b=(y+.5)*2/edge-1;
-    const r2=a*a+b*b;
-    if(r2>.962)continue;
-    const z=Math.sqrt(1-r2);
-    const scale=.627+.29*(1-z)+.14*r2*r2;
-    mapX[i]=a*scale;mapY[i]=b*scale;
-    power[i]=(.8-.06*b)*(1-part(r2,.71,.964));
-    image.data[4*i]=image.data[4*i+1]=image.data[4*i+2]=5;
-  }
-  function bendInk(x,y,rx,ry){
-    const width=type.width;
-    const rgba=image.data;
-    for(let i=0;i<mapX.length;i++){
-      if(!power[i])continue;
-      const sx=(x+mapX[i]*rx)*texel,sy=(y+mapY[i]*ry)*texel+metrics.header;
-      if(sx<0||sy<0||sx>=width-1||sy>=type.height+metrics.header-1){rgba[4*i+3]=0;continue}
-      const j=(sy|0)*width+(sx|0),h=sx%1,k=sy%1;
-      const a=mix(texture[j],texture[j+1],h),b=mix(texture[j+width],texture[j+width+1],h);
-      rgba[4*i+3]=mix(a,b,k)*power[i];
+  // Both rendering paths use the very same lens, down to the last texel.
+  // The worker gets one immutable copy of the ink, never the page DOM.
+  function optics(glass,warped,{edge,black,white,ink,texture,texel,header,width,height}){
+    const mix=(a,b,t)=>a+(b-a)*t;
+    const part=(x,a,b)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
+    const tone=(light,opacity=1)=>'rgba('+black.map((v,i)=>Math.round(mix(v,white[i],light))).join(',')+','+opacity+')';
+    warped.width=warped.height=edge;
+    const warp=warped.getContext('2d'),image=warp.createImageData(edge,edge);
+    const mapX=new Float32Array(edge*edge),mapY=new Float32Array(edge*edge);
+    const power=new Float32Array(edge*edge);
+    for(let y=0;y<edge;y++)for(let x=0;x<edge;x++){
+      const i=y*edge+x;
+      const a=(x+.5)*2/edge-1,b=(y+.5)*2/edge-1;
+      const r2=a*a+b*b;
+      if(r2>.962)continue;
+      const z=Math.sqrt(1-r2);
+      const scale=.627+.29*(1-z)+.14*r2*r2;
+      mapX[i]=a*scale;mapY[i]=b*scale;
+      power[i]=(.8-.06*b)*(1-part(r2,.71,.964));
+      image.data[4*i]=image.data[4*i+1]=image.data[4*i+2]=5;
     }
-    warp.putImageData(image,0,0);
-  }
-  // Light from the paper wraps under the reader. A cool glint runs around
-  // the rim as the eyes turn and the sphere changes direction.
-  function shade(p){
-    const gaze=(p[5]+p[9])/55;
-    const lightBand=.79-.055*gaze+.031*(p[1]-500)/50;
-    const tint=glass.createLinearGradient(-8-9*gaze,-73,5+8*gaze,73);
-    for(const [at,color] of [
-      [0,ink],[.065,tone(.21)],[.17,tone(.48)],[.36,tone(.24)],
-      [.51,tone(.13)],[.64,tone(.28)],[lightBand,tone(.71)],
-      [.9,tone(.39)],[.98,tone(.09)],[1,ink]
-    ])tint.addColorStop(at,color);
-    return tint;
-  }
-  function light(x,y,w,h,angle,color){
-    glass.save();glass.translate(x,y);glass.rotate(angle);glass.scale(w,h);
-    const glint=glass.createRadialGradient(0,0,0,0,0,1);
-    glint.addColorStop(0,color);glint.addColorStop(1,'rgba(255,255,255,0)');
-    glass.fillStyle=glint;glass.fillRect(-1,-1,2,2);glass.restore();
-  }
-  function drawLens(p,cx,cy,transmission,magnification){
-    const rx=p[2],ry=p[3],r=73;
-    glass.setTransform(edge/146,0,0,edge/146,edge/2,edge/2);
-    glass.clearRect(-75,-75,150,150);
-    glass.save();
-    glass.beginPath();glass.arc(0,0,72.65,0,Math.PI*2);glass.clip();
-    glass.fillStyle=shade(p);glass.fillRect(-74,-74,148,148);
-    if(transmission>.005){
-      bendInk(cx,cy,rx*magnification,ry*magnification);
+    function bendInk(x,y,rx,ry){
+      const maxY=height+header-1;
+      const rgba=image.data;
+      const x0=x*texel,y0=y*texel+header;
+      rx*=texel;ry*=texel;
+      for(let i=0;i<mapX.length;i++){
+        if(!power[i])continue;
+        const sx=x0+mapX[i]*rx,sy=y0+mapY[i]*ry;
+        if(sx<0||sy<0||sx>=width-1||sy>=maxY){rgba[4*i+3]=0;continue}
+        const j=(sy|0)*width+(sx|0),h=sx-(sx|0),k=sy-(sy|0);
+        const a=mix(texture[j],texture[j+1],h),b=mix(texture[j+width],texture[j+width+1],h);
+        rgba[4*i+3]=mix(a,b,k)*power[i];
+      }
+      warp.putImageData(image,0,0);
+    }
+    // Light from the paper wraps under the reader. A cool glint runs around
+    // the rim as the eyes turn and the sphere changes direction.
+    function shade(p){
+      const gaze=(p[5]+p[9])/55;
+      const lightBand=.79-.055*gaze+.031*(p[1]-500)/50;
+      const tint=glass.createLinearGradient(-8-9*gaze,-73,5+8*gaze,73);
+      for(const [at,color] of [
+        [0,ink],[.065,tone(.21)],[.17,tone(.48)],[.36,tone(.24)],
+        [.51,tone(.13)],[.64,tone(.28)],[lightBand,tone(.71)],
+        [.9,tone(.39)],[.98,tone(.09)],[1,ink]
+      ])tint.addColorStop(at,color);
+      return tint;
+    }
+    function light(x,y,w,h,angle,color){
+      glass.save();glass.translate(x,y);glass.rotate(angle);glass.scale(w,h);
+      const glint=glass.createRadialGradient(0,0,0,0,0,1);
+      glint.addColorStop(0,color);glint.addColorStop(1,'rgba(255,255,255,0)');
+      glass.fillStyle=glint;glass.fillRect(-1,-1,2,2);glass.restore();
+    }
+    function drawLens(p,cx,cy,transmission,magnification){
+      const rx=p[2],ry=p[3],r=73;
+      glass.setTransform(edge/146,0,0,edge/146,edge/2,edge/2);
+      glass.clearRect(-75,-75,150,150);
       glass.save();
-      glass.globalAlpha=transmission;
-      glass.filter='blur(.9px)';
-      glass.drawImage(warped,-73,-73,146,146);
+      glass.beginPath();glass.arc(0,0,72.65,0,Math.PI*2);glass.clip();
+      glass.fillStyle=shade(p);glass.fillRect(-74,-74,148,148);
+      if(transmission>.005){
+        bendInk(cx,cy,rx*magnification,ry*magnification);
+        glass.save();
+        glass.globalAlpha=transmission;
+        glass.filter='blur(.9px)';
+        glass.drawImage(warped,-73,-73,146,146);
+        glass.restore();
+      }
+      const rim=glass.createRadialGradient(0,0,0,0,0,73);
+      for(const [at,c] of [[0,tone(1,0)],[.68,tone(0,0)],[.85,tone(0,.38)],[.89,tone(1,.24)],
+         [.94,tone(0,.5)],[.969,tone(1,.58)],[1,tone(.25,.71)]])rim.addColorStop(at,c);
+      glass.fillStyle=rim;glass.fillRect(-74,-74,148,148);
+      light(27+p[5]*.086,-34+p[6]*.12,59,38,.74,tone(1,.88));
+      light(39,-33,25,10,.88,'rgba(255,255,255,.40)');
+      light(-28,-55,40,13,-.43,tone(1,.32));
+      light(-29,50,31,12,.67,tone(1,.46));
+      // Small asymmetric internal reflections on the two shoulders.
+      for(const [rr,from,to,w,c] of [[72,.15,3.23,1.35,tone(1,.92)],[71.9,3.4,6.2,1,tone(1,.7)],
+         [68.9,.95,2.8,.9,tone(0,.55)],[67,3.71,4.79,.78,tone(0,.4)],[63.7,.72,2.35,1.1,tone(0,.43)],
+         [66.2,5.07,5.88,.95,tone(1,.8)],[69.5,2.93,3.64,.92,tone(1,.78)]]){
+        glass.lineWidth=w;glass.strokeStyle=c;glass.beginPath();glass.arc(0,0,rr,from,to);glass.stroke();
+      }
+      const tilt=Math.max(-.14,Math.min(.14,Math.atan2(p[10]-p[6],p[9]-p[5])));
+      for(const k of [5,9]){
+        const w=p[k+2]*r/rx,h=p[k+3]*r/ry;
+        glass.save();
+        glass.translate(p[k]*r/rx,p[k+1]*r/ry);
+        glass.rotate(tilt);
+        glass.fillStyle='white';
+        glass.beginPath();glass.roundRect(-w/2,-h/2,w,h,Math.min(5.4,h/2,w/2));
+        glass.fill();glass.restore();
+      }
       glass.restore();
     }
-    const rim=glass.createRadialGradient(0,0,0,0,0,73);
-    for(const [at,c] of [[0,tone(1,0)],[.68,tone(0,0)],[.85,tone(0,.38)],[.89,tone(1,.24)],
-       [.94,tone(0,.5)],[.969,tone(1,.58)],[1,tone(.25,.71)]])rim.addColorStop(at,c);
-    glass.fillStyle=rim;glass.fillRect(-74,-74,148,148);
-    light(27+p[5]*.086,-34+p[6]*.12,59,38,.74,tone(1,.88));
-    light(39,-33,25,10,.88,'rgba(255,255,255,.40)');
-    light(-28,-55,40,13,-.43,tone(1,.32));
-    light(-29,50,31,12,.67,tone(1,.46));
-    // Small asymmetric internal reflections on the two shoulders.
-    for(const [rr,from,to,w,c] of [[72,.15,3.23,1.35,tone(1,.92)],[71.9,3.4,6.2,1,tone(1,.7)],
-       [68.9,.95,2.8,.9,tone(0,.55)],[67,3.71,4.79,.78,tone(0,.4)],[63.7,.72,2.35,1.1,tone(0,.43)],
-       [66.2,5.07,5.88,.95,tone(1,.8)],[69.5,2.93,3.64,.92,tone(1,.78)]]){
-      glass.lineWidth=w;glass.strokeStyle=c;glass.beginPath();glass.arc(0,0,rr,from,to);glass.stroke();
+    return drawLens;
+  }
+  function opticalThread(create){
+    let target,render;
+    self.onmessage=({data})=>{
+      if(data.init){
+        const {edge}=data.init;
+        target=new OffscreenCanvas(edge,edge);
+        render=create(target.getContext('2d'),new OffscreenCanvas(edge,edge),data.init);
+        self.postMessage({ready:true});
+        return;
+      }
+      render(...data.args);
+      const bitmap=target.transferToImageBitmap();
+      self.postMessage({at:data.at,bitmap},[bitmap]);
+    };
+  }
+  let idleTimer,worker,local,ready=false,pending=false,frame,unsupported=false;
+  const params=()=>({edge,black,white,ink,texel,texture,header:metrics.header,width:metrics.inkWidth,height:metrics.inkHeight});
+  function resetOptics(){
+    clearTimeout(idleTimer);
+    worker?.terminate();worker=local=null;prior=-1;
+    frame?.bitmap.close();frame=null;
+    ready=pending=false;
+  }
+  function rest(){
+    clearTimeout(idleTimer);
+    if(worker||local)idleTimer=setTimeout(resetOptics,4500);
+  }
+  function startOptics(){
+    if(idleTimer){clearTimeout(idleTimer);idleTimer=0}
+    if(unsupported||worker||!window.Worker||!window.OffscreenCanvas||
+      !OffscreenCanvas.prototype.transferToImageBitmap)return;
+    let url;
+    try{
+      url=URL.createObjectURL(new Blob(['(',opticalThread.toString(),')(',optics.toString(),');'],{type:'text/javascript'}));
+      const thread=worker=new Worker(url,{name:'FOOUND lens'});
+      thread.onerror=thread.onmessageerror=()=>{
+        if(worker===thread){resetOptics();unsupported=true}
+      };
+      thread.onmessage=({data})=>{
+        if(worker!==thread){data.bitmap?.close();return}
+        if(data.ready){ready=true;return}
+        pending=false;
+        frame?.bitmap.close();frame=data;
+      };
+      thread.postMessage({init:params()});
+    }catch{resetOptics();unsupported=true}
+    finally{if(url)URL.revokeObjectURL(url)}
+  }
+  // Predict only the next refresh. On a seek, missed deadline, resize or
+  // irregular cadence render the current sample inline, never a stale pose.
+  let interval=1000/60,prior=-1;
+  function renderLens(t,args,m){
+    const dt=t-prior;prior=t;
+    const rate=t<travel?travel/(route.scan-route.read):1;
+    const sample=dt/rate;
+    if(sample>=5&&sample<21)interval=interval*.75+sample*.25;
+    const next=t+rate*interval;
+    if(ready&&!pending&&next>790&&next<end+1180){
+      worker.postMessage({at:next,args:project(next,m).lens});
+      pending=true;
     }
-    const tilt=Math.max(-.14,Math.min(.14,Math.atan2(p[10]-p[6],p[9]-p[5])));
-    for(const k of [5,9]){
-      const w=p[k+2]*r/rx,h=p[k+3]*r/ry;
-      glass.save();
-      glass.translate(p[k]*r/rx,p[k+1]*r/ry);
-      glass.rotate(tilt);
-      glass.fillStyle='white';
-      glass.beginPath();glass.roundRect(-w/2,-h/2,w,h,Math.min(5.4,h/2,w/2));
-      glass.fill();glass.restore();
+    if(!args)return;
+    if(frame&&Math.abs(frame.at-t)<.45){
+      glass.save();glass.resetTransform();
+      glass.globalCompositeOperation='copy';
+      glass.drawImage(frame.bitmap,0,0);glass.restore();
+    }else{
+      local??=optics(glass,makeCanvas(),params());
+      local(...args);
     }
-    glass.restore();
+    frame?.bitmap.close();frame=null;
   }
   // Open on the candidate. Sweep across her name, return along her role,
   // then follow the city down to the first line of About.
@@ -1818,7 +2021,7 @@ const reader=(()=>{
   const nameLine=line($('.statement p'),end+938,end+1310);
   const goalLine=line($('.statement h3'),end+1080,end+1690,.17);
   let printed;
-  function scan(t,m){
+  function project(t,m){
     const {unit}=metrics;
     const elapsed=t-travel;
     const ms=Math.min(duration,(t-start)*duration/bodyTime);
@@ -1836,29 +2039,41 @@ const reader=(()=>{
     const delta=target*unit-m.sheetTop;
     const pan=delta>32?delta:delta< -32?0:(delta+32)**2/128;
     const top=m.docCY-m.sheetTop-pan*zoom*part(elapsed,1060,1320);
-    cv.style.transform=shift(left,top-m.documentY)+' scale('+scale+')';
+
     const size=146*scale*(.735+.265*part(elapsed,985,1410));
     const center=[m.cx+(cx-textWidth/2)*scale,
       mix(top+(cy+metrics.start)*scale,m.docCY,out),size];
     const at=t<travel?handoff(0,center,t):lerp(center,m.finish,close);
     at[1]+=unit*27*Math.sin(Math.PI*close);
-    place(0,at,t);
-    identityInk(elapsed);
+    poise(at,t);
     const white=1-part(t,end+570,end+1120);
+    const x=(at[0]-m.cx)/scale+textWidth/2;
+    const y=(at[1]-top)/scale-metrics.start;
+    const lens=[pose,x,y,white*part(t,950,1190),at[2]/(146*scale)];
+    return {at,lens,ms,elapsed,cx,cy,zoom,scale,top,left,alive,white,pose};
+  }
+  function scan(t,m){
+    if(t<end+1180&&!metrics.strips)prepare();
+    if(t>=end+1180&&metrics.strips)dropPrint();
+    const {at,lens,ms,elapsed,cx,cy,zoom,scale,top,left,alive,white,pose}=project(t,m);
+    cv.style.transform=shift(left,top-m.documentY)+' scale('+scale+')';
+    place(0,at,t);
+    if(metrics.identity&&elapsed<2100){metrics.settled=false;identityInk(elapsed)}
+    else if(metrics.identity&&!metrics.settled){identityInk(2100);metrics.settled=true}
     opacity(paper,white);
     const focus=zoom*part(cy,0,pitch*9.5);
     opacity(head,1-focus*.81);
     head.style.filter=focus>.03?'blur('+focus*1.55+'px)':'none';
-    if(zoom>0||printed!==metrics){
-      textPass(ms,cx,cy,zoom);
+    if(metrics.strips&&(zoom>0||printed!==metrics)){
+      const scroll=(m.documentY-top)/scale-metrics.start;
+      textPass(ms,cx,cy,zoom,zoom?scroll-pitch:0,zoom?scroll+m.h/scale+pitch:Infinity);
       printed=zoom>0?null:metrics;
     }
     opacity(ball,alive);
     agent.style.setProperty('--alive',alive);
+    if(t>0&&t<end+1180)startOptics();else if(worker||local)resetOptics();
+    if(worker||alive>0)renderLens(t,alive>0?lens:null,m);
     if(alive>0){
-      const x=(at[0]-m.cx)/scale+textWidth/2;
-      const y=(at[1]-top)/scale-metrics.start;
-      drawLens(pose,x,y,white*part(t,950,1190),at[2]/(146*scale));
       ball.style.transform='matrix('+pose[2]/73+',0,'+pose[4]/260+','+pose[3]/73+',0,0)';
     }
     const [fx,fy,fw]=m.photo;
@@ -1873,7 +2088,7 @@ const reader=(()=>{
     nameLine(t);
     goalLine(t);
   }
-  return {layout,scan,length:end+1700};
+  return {layout,scan,rest,sleep:resetOptics,length:end+1700};
 })();
 
 // Scroll chooses which scene starts. Only elapsed time moves the reader,
@@ -1889,6 +2104,7 @@ still.className='still';still.alt='';$('.portrait-box',cv).append(still);
 const folios=$$('.folio'),points=$$('.kept i'),jobs=$$('.recommendation');
 const posted=$('.posted'),review=$('.review'),cta=$('.actions'),fieldCanvas=$('#cube');
 const travel=1280,measured=[];
+const fullStop=$('.full-stop');
 const shift=(x,y)=>'translate3d('+x.toFixed(3)+'px,'+y.toFixed(3)+'px,0)';
 const opacity=(el,a)=>el.style.opacity=clamp(a).toFixed(3);
 const reveal=(el,p)=>el.style.setProperty('--reveal',p);
@@ -1919,6 +2135,7 @@ const route={
 const stepStarts=[0,route.quote,route.selected];
 const sceneEnds=[route.ready,route.end,route.end];
 let lastPaint=[],clock=0,task=null,raf=0,wall=0,layout,current=-1;
+let frameY=0;
 let pageInk='#181c1b',previousTone=-1;
 const setInert=(el,hide)=>{if(el.inert!==hide)el.inert=hide};
 function measure(){
@@ -1965,7 +2182,7 @@ function measure(){
   covers[1].style.setProperty('--goal-offset',(two.top-intro2)+'px');
   const base=box(chapters[2]);
   const targets=jobs.map(job=>center($('.role i',job),base));
-  layout={height:h,bar,maxY,intro2,intro3,row,targets,picks:y(chapters[2]),
+  layout={height:h,viewport:innerHeight,width:innerWidth,bar,maxY,intro2,intro3,row,targets,picks:y(chapters[2]),
     bridge:center(indexPoint,box(chapters[1]))};
   root.classList.remove('sizing');
   lastPaint=[];
@@ -2002,20 +2219,24 @@ function palette(amount){
 }
 function setDot(i,point){
   const [x,y,d]=point,el=agents[i];
-  el.style.setProperty('--size',d+'px');
-  el.style.transform=shift(x-d/2,y-measured[i].offset-d/2);
+  // Keep the glass and its shadow at a stable layout size during the zoom.
+  const base=i===0?146*measured[0].unit:d;
+  el.style.setProperty('--size',base+'px');
+  el.style.transform=shift(x-d/2,y-measured[i].offset-d/2)+(i===0?' scale('+d/base+')':'');
 }
 function place(i,point,t){
   chapters[i].classList.toggle('departed',t>0);
   chapters[i].classList.toggle('in-transit',t>0&&t<travel);
-  if(i===0&&t<travel+163){
+  setDot(i,point);
+}
+function poise(point,t){
+  if(t<travel+163){
     // Rest the reader in the top margin, clear of the name. Its first
     // downward stroke joins the start of the existing highlight.
     const poised=part(t,535,travel)*(1-part(t,travel,travel+163));
     point[1]-=point[2]*.57*poised;
     point[2]*=1-.4*poised;
   }
-  setDot(i,point);
 }
 function handoff(i,end,t){
   const a=measured[i].start;
@@ -2024,7 +2245,7 @@ function handoff(i,end,t){
     // A fast flick can be ahead of the film. Keep the departing period
     // in sight and meet the first point on the grid at the same instant.
     const pan=mix(layout.intro2,measured[1].stage,u);
-    const lead=Math.max(0,Math.min(scrollY,measured[1].stage)-pan);
+    const lead=Math.max(0,Math.min(frameY,measured[1].stage)-pan);
     const pt=lerp(a,end,u);
     pt[1]+=lead;
     pt[2]+=Math.sin(Math.PI*u)*3;
@@ -2032,7 +2253,7 @@ function handoff(i,end,t){
   }
   // Leave the title vertically, then turn into the sheet once the
   // caption is clear. At narrow widths, leave a little room on its right.
-  const bend=Math.min(30,innerWidth*.038)*part(t,0,455);
+  const bend=Math.min(30,layout.width*.038)*part(t,0,455);
   const x=mix(a[0]+bend,end[0],part(t,415,travel));
   return [x,mix(a[1],end[1],u),mix(a[2],end[2],part(t,155,travel))];
 }
@@ -2057,9 +2278,9 @@ function readFrame(t,next){
     pt[2]+=arc*Math.min(6,layout.height*.005);
     setDot(0,pt);
     opacity(agents[0],1-part(next,route.quote+574,route.quote+636));
-    opacity($('.full-stop'),part(amount,.22,.63));
+    opacity(fullStop,part(amount,.22,.63));
   }else{
-    opacity(agents[0],1);$('.full-stop').style.removeProperty('opacity');
+    opacity(agents[0],1);if(fullStop.style.opacity)fullStop.style.removeProperty('opacity');
   }
 }
 // The row can leave its baseline only after the final cube point has
@@ -2067,14 +2288,14 @@ function readFrame(t,next){
 function transfer(){
   const {row,height}=layout;
   const travel=row.y-row.launch;
-  const floor=Math.min(innerHeight,height)*.775;
-  return clamp((scrollY+floor-row.launch)/Math.max(1,travel));
+  const floor=Math.min(layout.viewport,height)*.775;
+  return clamp((frameY+floor-row.launch)/Math.max(1,travel));
 }
-function scanFrame(t,next){
+function scanFrame(t,next,visible){
   const approach=clamp((t-route.search)/(route.volume-route.search));
   const live=t-route.volume;
   const s=live<0?approach*travel:travel+Math.min(live,cube.duration);
-  if(s!==lastPaint[1]||previousTone!==lastPaint[2]){
+  if((visible||s>0)&&(s!==lastPaint[1]||previousTone!==lastPaint[2]||lastPaint.recall!==recall)){
     const tip=cube.draw(s,recall);
     place(1,s<travel?handoff(1,tip,s):tip,s);
     opacity(agents[1],1-part(s,travel-40,travel+30));
@@ -2148,9 +2369,22 @@ let times=[...reset],until=[route.scan,reset[1],reset[2]];
 let shade=0,targetShade=0,ownY=-1,resizeFrame=0,recall=false;
 function paint(){
   const [a,b,c]=times;
+  // Sample the scroll position before any writes. A stationary chapter
+  // only needs another pass at a handoff, theme change or remeasure.
+  const prev=lastPaint.times,y=scrollY,moved=frameY!==y;
+  frameY=y;
+  const oldTone=previousTone;
   palette(smooth(shade));
   titles[0].draw(a*1.53);titles[1].draw((b-route.second)*1.32);titles[2].draw(c-route.third+351);
-  readFrame(a,b);scanFrame(b,c);shortlist(c);
+  const aChanged=!prev||a!==prev[0], bChanged=!prev||b!==prev[1], cChanged=!prev||c!==prev[2];
+  const bridge=bChanged&&a===route.quote&&(!prev||Math.min(prev[1],b)<route.ready);
+  const movingRow=b===route.selected&&moved;
+  const visible=measured[1].stage<frameY+layout.viewport+120;
+  const refresh=lastPaint.recall!==recall||lastPaint.visible!==visible;
+  if(aChanged||bridge)readFrame(a,b);
+  if(bChanged||refresh||movingRow||oldTone!==previousTone||(recall&&cChanged))scanFrame(b,c,visible);
+  if(cChanged||movingRow||(b===route.selected&&(bChanged||refresh||oldTone!==previousTone)))shortlist(c);
+  lastPaint.times=[a,b,c];lastPaint.visible=visible;lastPaint.recall=recall;
   // The first pass gets a rest at each demo. Subsequent visits are free
   // to pass those same landmarks without an enforced stop.
   stages[0].classList.toggle('seen',a>=route.quote);
@@ -2273,8 +2507,8 @@ function queue(){
 function tick(now){
   raf=0;
   if(task?.paused||document.hidden||dialog.open)return;
-  const dt=wall?Math.min(now-wall,90):0;
-  wall=now;
+  const dt=wall?Math.max(0,Math.min(now-wall,90)):0;
+  wall=!wall&&performance.now()-now>50?0:now;
   if(task){
     // In Play all, let the opening thought land before its period leaves.
     // The scroll version and chapter replays keep their immediate start.
@@ -2290,8 +2524,18 @@ function tick(now){
   }
   const delta=Math.min(Math.abs(targetShade-shade),dt/495);
   shade+=Math.sign(targetShade-shade)*delta;
+  // Pause an independent clock when its entire stage is off screen.
+  // A scroll or resize queues the next tick. Explicit playback owns its pan.
+  const y=scrollY,bottom=y+layout.viewport;
+  const awake=i=>{
+    if(times[i]>=until[i])return false;
+    if(i===0&&times[0]>=route.scan&&bottom<measured[0].stage)return false;
+    if(i===1&&times[1]>=route.search&&bottom<measured[1].stage)return false;
+    if(i===2&&bottom<layout.picks)return false;
+    return true;
+  };
   for(let i=0;i<3;i++){
-    if(times[i]>=until[i])continue;
+    if(!awake(i))continue;
     // Keep the eight picked jobs intact while the last cube plane clears.
     if(i===2&&times[1]<limits[1]&&times[i]>=route.split-525)continue;
     if(i===0&&earlyScroll&&times[i]<route.scan){
@@ -2305,8 +2549,8 @@ function tick(now){
   paint();
   updateRest();
   if(task)return;
-  if(times.some((value,i)=>value<until[i])||shade!==targetShade)queue();
-  else wall=0;
+  if(awake(0)||awake(1)||awake(2)||shade!==targetShade)queue();
+  else {wall=0;reader.rest()}
 }
 function release(){
   halt();
@@ -2331,6 +2575,7 @@ function run(from,to=route.end,cue=false){
 function toggle(){
   if(!task||task.cue){bookmark('');run(0);return}
   task.paused=!task.paused;
+  if(task.paused)reader.sleep();
   wall=0;controls();queue();
 }
 function bookmark(id){
@@ -2386,7 +2631,7 @@ $$('.replay').forEach((el,i)=>el.addEventListener('click',()=>{
 }));
 play.addEventListener('click',toggle);
 $('#all').addEventListener('click',()=>{
-  halt();
+  halt();reader.sleep();
   $('details',dialog).open=true;
   dialog.showModal();dialog.scrollTop=0;
 });
@@ -2407,7 +2652,12 @@ document.addEventListener('keydown',event=>{
     if(!event.repeat)toggle();
   }
 });
-document.addEventListener('visibilitychange',()=>{wall=0;queue()});
+document.addEventListener('visibilitychange',()=>{
+  wall=0;
+  if(document.hidden){cancelAnimationFrame(raf);raf=0;reader.sleep()}
+  else queue();
+});
+window.addEventListener('pagehide',reader.sleep);
 // Only observe intent. Never cancel the native gesture or a pinch zoom.
 window.addEventListener('wheel',event=>{
   if(!event.ctrlKey&&Math.abs(event.deltaY)>Math.abs(event.deltaX))intent(event.deltaY);

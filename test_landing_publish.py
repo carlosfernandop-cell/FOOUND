@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_HASHES = {
     "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
     "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
-    "how-it-works/index.html": "3488b25513097b43a62d972051b15dd37160eb464f2e276fec1262f52ef13f6a",
+    "how-it-works/index.html": "692959e2cecaff95b25de023fcc00057703805de6a731044cb04ad46e79aa47c",
     "index.html": "6a75014e344a8abddd6f0c12572b0dc0448cb8bf7b3b639af933088e55c9691b",
     "mara-at-work.html": "b75d82d45fb786897161e00dc9678c8c40b4ae9a2f3fa03de3d8c5dc73e8ea6a",
     "dot-type.css": "1fc12f439413b542f269c714c5c52dd243c3fd914ec2248517aa99513128c100",
