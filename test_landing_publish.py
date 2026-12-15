@@ -1,6 +1,7 @@
 """Offline publication boundary checks. No network, jobs, email or real records."""
 import hashlib
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -14,11 +15,12 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_HASHES = {
     "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
     "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
-    "index.html": "2e8d5715a34daf50b976057fca2db5c72b807b124a11fc9b957bd70e414359c1",
     "how-it-works/index.html": "3488b25513097b43a62d972051b15dd37160eb464f2e276fec1262f52ef13f6a",
-    "mara-at-work.html": "5aecc4e9903d46cdc69647d7c58d778a2e50997c2426a3506f0bec708448797a",
-    "dot-type.css": "0355495411197b80e03cee4174f402ef90735b8510f474ccaba88f5c55230258",
-    "dot-type.js": "f8de919487cb3dfcaf069ad3d0a0dfa486d83ae795b522ac3caf75d1a77622e8",
+    "index.html": "6a75014e344a8abddd6f0c12572b0dc0448cb8bf7b3b639af933088e55c9691b",
+    "mara-at-work.html": "b75d82d45fb786897161e00dc9678c8c40b4ae9a2f3fa03de3d8c5dc73e8ea6a",
+    "dot-type.css": "1fc12f439413b542f269c714c5c52dd243c3fd914ec2248517aa99513128c100",
+    "dot-motion.js": "5b9f3f41683b41a50117e5d619c665339027f9d768cdb7d036afc63bd598f47e",
+    "dot-type.js": "49ccef637dd93bcec19f1c350dd892a3cb8d4e779c976fb48e417c6cb3902ffd",
 }
 LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
 
@@ -33,8 +35,21 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertNotIn('data:image/png', text)
         self.assertIn('<h1>Your career agent.</h1>', text)
         self.assertEqual(text.count('<circle '), 96)
-        self.assertEqual(text.count('class="wordSpot"'), 8)
-        self.assertEqual(text.count('data-opening='), 8)
+        opening, guide = text.split('<section id="how"', 1)
+        self.assertIn('<p>My job? Finding yours.</p>', opening)
+        self.assertIn('property="og:description" content="Your career agent. My job? Finding yours."', opening)
+        self.assertEqual(re.findall(r'<a [^>]*href="([^"]+)"', opening), ['/how-it-works/', 'https://app.foound.ai/'])
+        self.assertIn('>How it works <svg', opening)
+        self.assertIn('>Sign in <svg', opening)
+        self.assertEqual(opening.count('class="ne"'), 2)
+        self.assertIn('aria-label="FOOUND"', opening)
+        for old in ('wordSpot', 'data-opening=', 'Explore 8 roles', 'Get started'):
+            self.assertNotIn(old, text)
+        self.assertIn('See Mara’s example.', guide)
+        self.assertIn('>See Mara’s shortlist <svg', guide)
+        self.assertIn('Have an invitation?', guide)
+        self.assertIn('>Sign in <svg', guide)
+        self.assertEqual(guide.count('class="pick"'), 2)
         for part in ['--first:1621fr','--second:1706fr','translate(5.45 0)','translate(11.25 0)','translate(6.05 0)','translate(12.1 0)']:
             self.assertIn(part, text)
         self.assertIn('id="how-title"', text)
@@ -49,16 +64,13 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertEqual(share[:8], b'\x89PNG\r\n\x1a\n')
         self.assertEqual((int.from_bytes(share[16:20], 'big'), int.from_bytes(share[20:24], 'big')), (1200, 630))
         self.assertLess(len(share), 1_000_000)
-        self.assertIn('>Sign in</a>', text)
-        self.assertIn('>Get started ', text)
         self.assertEqual(text.count('href="https://app.foound.ai/"'), 2)
-        self.assertIn('href="https://app.foound.ai/candidate/example"', text)
         self.assertNotIn('candidate/002', text)
         self.assertNotIn('{{DISCOVERY_URL}}', text)
 
     def test_how_it_works_is_public_and_self_contained(self):
         home = (ROOT / 'docs/index.html').read_text()
-        self.assertIn('href="/how-it-works/">How it works</a>', home)
+        self.assertIn('href="/how-it-works/">How it works <svg', home)
         self.assertIn("location.hash === '#how'", home)
         self.assertIn("location.replace('/how-it-works/')", home)
         page = (ROOT / 'docs/how-it-works/index.html').read_text()
@@ -79,11 +91,11 @@ class LandingPublicationTests(unittest.TestCase):
             self.assertNotIn(forbidden, page)
 
     def test_approved_mara_example_and_safe_destinations(self):
-        import re
         text = (ROOT / "docs/mara-at-work.html").read_text()
         landing = (ROOT / "docs/index.html").read_text()
         self.assertIn('href="https://app.foound.ai/candidate/example"', text)
-        roles = re.findall(r'href="mara-at-work.html#(s-[a-z]+)" class="wordSpot"', landing)
+        roles = re.findall(r'href="mara-at-work\.html#(s-[a-z]+)"', landing)
+        self.assertEqual(len(roles), 8)
         self.assertEqual(len(set(roles)), 8)
         for role in roles:
             self.assertEqual(text.count('id="' + role + '"'), 1)
@@ -96,7 +108,13 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertEqual(report.count('aria-label="6859"'), 1)
         self.assertIn('Postings checked', report)
         self.assertNotRegex(re.sub(r'<[^>]+>', '', report), r'6,?859')
-        text += landing + (ROOT / 'docs/dot-type.js').read_text() + (ROOT / 'docs/dot-type.css').read_text()
+        scripts = (ROOT / 'docs/dot-type.js').read_text()
+        # Restrict public storage to the next opening. No profile data or timestamps.
+        for statement in ("localStorage.getItem('foound:opening')",
+                          "localStorage.setItem('foound:opening',{weight:'sift',sift:'spell',spell:'weight'}[id])"):
+            self.assertEqual(scripts.count(statement), 1)
+            scripts = scripts.replace(statement, '')
+        text += landing + scripts + (ROOT / 'docs/dot-motion.js').read_text() + (ROOT / 'docs/dot-type.css').read_text()
         for forbidden in ('fetch(', 'XMLHttpRequest', 'supabase', 'localStorage', 'lovable.',
                           'sessionStorage', '<form', 'design-review/', 'fonts.googleapis.com', '<video'):
             self.assertNotIn(forbidden, text)
