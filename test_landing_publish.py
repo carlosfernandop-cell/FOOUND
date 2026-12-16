@@ -15,14 +15,14 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_HASHES = {
     "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
     "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
-    "how-it-works/index.html": "2dc820423da839b7d4b09be2a45794a828c71d5780c4673229a1f3f7329a3b6d",
-    "index.html": "6a75014e344a8abddd6f0c12572b0dc0448cb8bf7b3b639af933088e55c9691b",
-    "mara-at-work.html": "b75d82d45fb786897161e00dc9678c8c40b4ae9a2f3fa03de3d8c5dc73e8ea6a",
+    "how-it-works/index.html": "c3e9ea1dcccfa5d894df0303b3e2a02797a29234ad3d1dbad09e3e5b74592e79",
+    "index.html": "9498af42f19ba7a2a426876e5fced251f60a475b2e545633331865bedadb81fd",
+    "mara-at-work.html": "043c08d01e5eeb6b72950fce850ba10b7bb715382956ad9a35a05f6288dcdf65",
     "dot-type.css": "1fc12f439413b542f269c714c5c52dd243c3fd914ec2248517aa99513128c100",
     "dot-motion.js": "5b9f3f41683b41a50117e5d619c665339027f9d768cdb7d036afc63bd598f47e",
     "dot-type.js": "49ccef637dd93bcec19f1c350dd892a3cb8d4e779c976fb48e417c6cb3902ffd",
 }
-LANDING_BYTES_BUDGET = 100_000  # the previous landing sent 4.7 MB, 99% one portrait twice
+LANDING_BYTES_BUDGET = 340_000  # combined home and self-contained walkthrough
 
 
 class LandingPublicationTests(unittest.TestCase):
@@ -34,25 +34,27 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertLess(len(landing), LANDING_BYTES_BUDGET)
         self.assertNotIn('data:image/png', text)
         self.assertIn('<h1>Your career agent.</h1>', text)
-        self.assertEqual(text.count('<circle '), 96)
-        opening, guide = text.split('<section id="how"', 1)
+        self.assertEqual(text.split('<header class="mast">')[0].count('<circle '), 96)
+        opening, guide = text.split('<header class="mast">', 1)
         self.assertIn('<p>My job? Finding yours.</p>', opening)
         self.assertIn('property="og:description" content="Your career agent. My job? Finding yours."', opening)
-        self.assertEqual(re.findall(r'<a [^>]*href="([^"]+)"', opening), ['/how-it-works/', 'https://app.foound.ai/'])
+        self.assertEqual(re.findall(r'<a [^>]*href="([^"]+)"', opening), ['#brief', 'https://app.foound.ai/'])
         self.assertIn('>How it works <svg', opening)
         self.assertIn('>Sign in <svg', opening)
         self.assertEqual(opening.count('class="ne"'), 2)
         self.assertIn('aria-label="FOOUND"', opening)
         for old in ('wordSpot', 'data-opening=', 'Explore 8 roles', 'Get started'):
             self.assertNotIn(old, text)
-        self.assertIn('See Mara’s example.', guide)
-        self.assertIn('>See Mara’s shortlist <svg', guide)
-        self.assertIn('Have an invitation?', guide)
-        self.assertIn('>Sign in <svg', guide)
-        self.assertEqual(guide.count('class="pick"'), 2)
+        self.assertIn('>See Mara’s shortlist</a>', guide)
+        self.assertIn('>All eight roles <svg', guide)
+        self.assertEqual(guide.count('class="recommendation"'), 2)
+        self.assertEqual(guide.count('class="exchange"'), 3)
+        for city in ('San Francisco', 'New York', 'London'):
+            self.assertIn(city, guide)
+        self.assertEqual(guide.count('Illustrative annual salary </span>$'), 2)
         for part in ['--first:1621fr','--second:1706fr','translate(5.45 0)','translate(11.25 0)','translate(6.05 0)','translate(12.1 0)']:
             self.assertIn(part, text)
-        self.assertIn('id="how-title"', text)
+        self.assertIn('id="brief"', text)
         for page in ("index.html", "mara-at-work.html", "me/index.html", "foound/index.html"):
             markup = (ROOT / "docs" / page).read_text()
             self.assertIn("foound-dots.svg", markup)
@@ -64,19 +66,20 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertEqual(share[:8], b'\x89PNG\r\n\x1a\n')
         self.assertEqual((int.from_bytes(share[16:20], 'big'), int.from_bytes(share[20:24], 'big')), (1200, 630))
         self.assertLess(len(share), 1_000_000)
-        self.assertEqual(text.count('href="https://app.foound.ai/"'), 2)
+        self.assertEqual(text.count('href="https://app.foound.ai/"'), 4)
         self.assertNotIn('candidate/002', text)
         self.assertNotIn('{{DISCOVERY_URL}}', text)
 
     def test_how_it_works_is_public_and_self_contained(self):
         home = (ROOT / 'docs/index.html').read_text()
-        self.assertIn('href="/how-it-works/">How it works <svg', home)
-        self.assertIn("location.hash === '#how'", home)
-        self.assertIn("location.replace('/how-it-works/')", home)
-        page = (ROOT / 'docs/how-it-works/index.html').read_text()
-        self.assertIn('rel="canonical" href="https://foound.ai/how-it-works/"', page)
+        redirect = (ROOT / 'docs/how-it-works/index.html').read_text()
+        self.assertIn("location.replace('/' + chapter)", redirect)
+        self.assertIn("['#brief','#search','#picks']", redirect)
+        self.assertIn('location.hash==="#how"', home)
+        page = home
+        self.assertIn('rel="canonical" href="https://foound.ai/"', page)
         self.assertNotIn('noindex', page)
-        self.assertIn('href="https://foound.ai/"', page)
+        self.assertIn('href="#home"', page)
         self.assertIn('class="sign" href="https://app.foound.ai/"', page)
         self.assertIn('prefers-reduced-motion: reduce', page)
         chapters = page.split('<nav aria-label="Chapters">', 1)[1].split('</nav>', 1)[0]
@@ -92,8 +95,8 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertEqual(page.count('<details name="roles">'), 8)
         self.assertEqual(page.count('<form'), 1)
         self.assertIn('<form method="dialog"><button>Close</button></form>', page)
-        for forbidden in ('fetch(', 'XMLHttpRequest', 'localStorage', 'sessionStorage',
-                          'supabase', '<input', '<script src=', '<iframe', 'localhost', '127.0.0.1'):
+        for forbidden in ('fetch(', 'XMLHttpRequest', 'sessionStorage',
+                          'supabase', '<input type="text"', '<script src=', '<iframe', 'localhost', '127.0.0.1'):
             self.assertNotIn(forbidden, page)
 
     def test_approved_mara_example_and_safe_destinations(self):
@@ -120,6 +123,11 @@ class LandingPublicationTests(unittest.TestCase):
                           "localStorage.setItem('foound:opening',{weight:'sift',sift:'spell',spell:'weight'}[id])"):
             self.assertEqual(scripts.count(statement), 1)
             scripts = scripts.replace(statement, '')
+            self.assertEqual(landing.count(statement), 1)
+            landing = landing.replace(statement, '')
+        self.assertNotRegex(text + landing, r'Berlin|Stockholm|Amsterdam|Remote, Europe|€')
+        self.assertEqual(landing.count('<form'), 1)
+        landing = landing.replace('<form method="dialog"><button>Close</button></form>', '')
         text += landing + scripts + (ROOT / 'docs/dot-motion.js').read_text() + (ROOT / 'docs/dot-type.css').read_text()
         for forbidden in ('fetch(', 'XMLHttpRequest', 'supabase', 'localStorage', 'lovable.',
                           'sessionStorage', '<form', 'design-review/', 'fonts.googleapis.com', '<video'):
