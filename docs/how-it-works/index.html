@@ -556,7 +556,7 @@ html.sizing .kept i{transform:none!important}
 }
 @media(prefers-reduced-motion:reduce){
  #search .cover{margin-top:14svh}
- #search .folio{display:none}
+ #brief .page .folio,#search .folio{display:none}
  #brief .page,#search .volume{position:relative;inset:auto;height:auto;pointer-events:auto;margin:0}
  .page .takeaway{position:static;transform:none;display:block;margin:3em auto 0;max-width:38em}
  .page .surface,#search .surface{position:relative;inset:auto}
@@ -611,7 +611,7 @@ html.sizing .kept i{transform:none!important}
     <div class="cover"></div>
     <div class="stage page">
       <div class="surface">
-        <div class="folio"><span>Example résumé</span><button class="replay" aria-label="Replay résumé scan"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" viewBox="0 0 24 24"><path d="M4.5 10a8 8 0 1 1 1 6.3M4.5 3v7H11"/></svg></button></div>
+        <div class="folio"><span></span><button class="replay" aria-label="Replay résumé scan"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" viewBox="0 0 24 24"><path d="M4.5 10a8 8 0 1 1 1 6.3M4.5 3v7H11"/></svg></button></div>
         <div class="text-window">
           <article class="cv" aria-label="Mara Lindqvist’s sample résumé">
             <div class="head">
@@ -2083,9 +2083,9 @@ const reader=(()=>{
     picture.style.transform=shift(pic[0]-pic[2]/2,pic[1]-m.documentY-pic[2]*1402/2244)+' scale('+(pic[2]/160)+')';
     picture.style.filter=focus>.03?'blur('+focus*1.8+'px)':'none';
     opacity(picture,1-.81*focus);
-    const text=t<end+850?'Example résumé':'What she wants';
+    const text=t<end+850?'':'What she wants';
     if(label.textContent!==text)label.textContent=text;
-    lift(label,part(t,580,1190)-part(t,end+520,end+835)+part(t,end+964,end+1290),.23);
+    if(text)lift(label,part(t,end+964,end+1290),.23);
     opacity(brief,part(t,end+927,end+1180));
     nameLine(t);
     goalLine(t);
