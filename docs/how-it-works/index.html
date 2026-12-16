@@ -19,7 +19,7 @@
 <link rel="icon" type="image/svg+xml" href="/foound-dots.svg" sizes="any">
 <style>
 *{box-sizing:border-box}
-:root,.mast,section,dialog{--paper:#f4f4ef;--ink:#181c1b;--quiet:#525a57;--rule:#c7cac7;--dilute:#bcbfbb}
+:root,.mast,section,dialog,.cv{--paper:#f4f4ef;--ink:#181c1b;--quiet:#525a57;--rule:#c7cac7;--dilute:#bcbfbb}
 .night{--paper:#1a1d1d;--ink:#dce9e5;--quiet:#acbcb7;--rule:#454e4b;--dilute:#57605d}
 :root{--pad:clamp(20px,4.2vw,92px);--bar:clamp(70px,9svh,105px);--small:clamp(16px,1.27vw,22px);--body:clamp(20px,1.72vw,32px);--display:clamp(36px,4.22vw,86px);--unit:clamp(20px,min(2.75vw,3.9svh),56px);--type:clamp(28px,2.78vw,53px);--air:clamp(18px,3.25svh,44px)}
 html{font:400 var(--small)/1.3 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.028em;-webkit-text-size-adjust:100%;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased}
@@ -430,6 +430,7 @@ main .style-e .dot-line{--pitch:.1015em}
 #brief .page .folio span{letter-spacing:-.02em}
 #brief .cover{padding-top:calc(var(--bar) + clamp(62px,13svh,178px))}
 #brief .agent{z-index:5}
+#brief .page.seen .agent{background:var(--ink)}
 main .folio{inset-inline:var(--pad);font-size:var(--small);letter-spacing:-.024em}
 .page .folio{background:none}
 #search .cover{z-index:1}
@@ -437,7 +438,7 @@ main .folio{inset-inline:var(--pad);font-size:var(--small);letter-spacing:-.024e
 #brief .page{z-index:2;pointer-events:none}
 #brief .page .replay{pointer-events:auto}
 #search .volume{z-index:3;pointer-events:none}
-#search .volume .replay{pointer-events:auto}
+#search .volume .replay{pointer-events:auto;margin-left:auto}
 #brief .page{margin-top:2.4svh}
 #search .volume{margin-top:2.2svh}
 /* The same eight elements stay in the search layer and reach this line.
@@ -555,6 +556,7 @@ html.sizing .kept i{transform:none!important}
 }
 @media(prefers-reduced-motion:reduce){
  #search .cover{margin-top:14svh}
+ #search .folio{display:none}
  #brief .page,#search .volume{position:relative;inset:auto;height:auto;pointer-events:auto;margin:0}
  .page .takeaway{position:static;transform:none;display:block;margin:3em auto 0;max-width:38em}
  .page .surface,#search .surface{position:relative;inset:auto}
@@ -585,9 +587,9 @@ html.sizing .kept i{transform:none!important}
     <a class="logo" href="https://foound.ai/" aria-label="FOOUND home"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 147.28 28"><g fill="currentColor" fill-rule="evenodd"><path transform="translate(0)" d="M0 1H19V6H5.7V11.6H17.3V16.5H5.7V27H0Z"/><path transform="translate(19.55)" d="M12.8 .45C20.6 .45 25.6 6 25.6 14C25.6 22.1 20.6 27.55 12.8 27.55C5 27.55 0 22.1 0 14C0 6 5 .45 12.8 .45ZM12.8 5.4C8.4 5.4 5.8 8.8 5.8 14C5.8 19.2 8.4 22.6 12.8 22.6C17.2 22.6 19.8 19.2 19.8 14C19.8 8.8 17.2 5.4 12.8 5.4Z"/><path transform="translate(46.05)" d="M12.8 .45C20.6 .45 25.6 6 25.6 14C25.6 22.1 20.6 27.55 12.8 27.55C5 27.55 0 22.1 0 14C0 6 5 .45 12.8 .45ZM12.8 5.4C8.4 5.4 5.8 8.8 5.8 14C5.8 19.2 8.4 22.6 12.8 22.6C17.2 22.6 19.8 19.2 19.8 14C19.8 8.8 17.2 5.4 12.8 5.4Z"/><path transform="translate(73.42)" d="M0 1H5.7V16.8C5.7 20.9 7.6 22.6 11.1 22.6C14.7 22.6 16.5 20.9 16.5 16.8V1H22.2V17.2C22.2 24.1 18 27.55 11.1 27.55C4.2 27.55 0 24.1 0 17.2Z"/><path transform="translate(98.7)" d="M0 27V1H5.9L16.8 18V1H22.3V27H16.55L5.5 9.85V27Z"/><path transform="translate(124.18)" d="M0 1H10.6C18.8 1 23.1 6 23.1 14C23.1 22.1 18.8 27 10.6 27H0ZM5.7 6V22H10.3C15.1 22 17.25 19 17.25 14C17.25 9 15.1 6 10.3 6Z"/></g></svg></a>
     <h1>How it works</h1>
     <nav aria-label="Chapters">
-      <a href="#brief" aria-current="step">Résumé</a>
+      <a href="#brief" aria-current="step">Learn</a>
       <a href="#search">Search</a>
-      <a href="#picks">Picks</a>
+      <a href="#picks">Results</a>
     </nav>
     <button id="play" type="button"><i aria-hidden="true"></i><span>Play all</span></button>
   </div>
@@ -679,7 +681,7 @@ html.sizing .kept i{transform:none!important}
     <div class="cover"></div>
     <div class="stage volume">
       <div class="surface">
-        <div class="folio"><span>Example search for Mara</span><button class="replay" aria-label="Replay search"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" viewBox="0 0 24 24"><path d="M4.5 10a8 8 0 1 1 1 6.3M4.5 3v7H11"/></svg></button></div>
+        <div class="folio"><button class="replay" aria-label="Replay search"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" viewBox="0 0 24 24"><path d="M4.5 10a8 8 0 1 1 1 6.3M4.5 3v7H11"/></svg></button></div>
         <div class="scan">
           <div class="cube-wrap">
             <canvas id="cube" aria-hidden="true"></canvas>
@@ -2109,7 +2111,6 @@ const shift=(x,y)=>'translate3d('+x.toFixed(3)+'px,'+y.toFixed(3)+'px,0)';
 const opacity=(el,a)=>el.style.opacity=clamp(a).toFixed(3);
 const reveal=(el,p)=>el.style.setProperty('--reveal',p);
 agents.forEach((el,i)=>stages[i].append(el));
-const marketLabel=line($('.volume .folio span'),470,1170);
 const todo=line(review,cube.duration-430,cube.duration);
 const titleEls=jobs.map(job=>$('.role h3',job)),places=jobs.map(job=>$('.role p',job)),reasons=jobs.map(job=>$('.reason',job));
 const indexPoint=$('.index-stop',chapters[1]),tray=$('.type-tray');
@@ -2188,11 +2189,12 @@ function measure(){
   lastPaint=[];
 }
 // Only explicit playback pans the page. No sticky stage or added runway.
+const directSearch=()=>task?.from===route.quote&&!task.cue;
 function pageY(t){
   const [one,two]=measured;
   const adjacent=(a,b,from,to)=>mix(a,b,part(t,from,to));
   if(t<=route.scan+75)return adjacent(0,one.stage,route.read+88,route.scan+75);
-  if(t<=route.search)return task?.from===route.quote&&!task.cue?layout.intro2:
+  if(t<=route.search)return directSearch()?layout.intro2:
     adjacent(one.stage,layout.intro2,route.quote,route.quote+620);
   if(t<=route.collect)return adjacent(layout.intro2,two.stage,route.search,route.volume);
   if(t<route.pair)return adjacent(two.stage,layout.intro3,route.collect,route.third+85);
@@ -2299,7 +2301,7 @@ function scanFrame(t,next,visible){
     const tip=cube.draw(s,recall);
     place(1,s<travel?handoff(1,tip,s):tip,s);
     opacity(agents[1],1-part(s,travel-40,travel+30));
-    marketLabel(s);todo(live);
+    todo(live);
     lastPaint[1]=s;lastPaint[2]=previousTone;
   }
   opacity(fieldCanvas,.57+.43*approach);
@@ -2357,6 +2359,7 @@ function shortlist(t){
 function active(i){
   if(i===current)return;
   current=i;
+  if(motion.matches)staticLayout();
   links.forEach((a,k)=>k===i?a.setAttribute('aria-current','step'):a.removeAttribute('aria-current'));
 }
 
@@ -2395,9 +2398,12 @@ function playbackFrame(t){
   clock=t;
   if(recall)lastPaint[1]=null;
   times=limits.map((to,i)=>Math.max(reset[i],Math.min(to,t)));
-  shade=part(t,route.search+90,route.volume-54)*(1-part(t,route.collect+80,route.third-100));
+  // Finish changing the paper while the period leaves Mara's sentence.
+  // A direct jump to Search opens on the finished background.
+  const entry=directSearch()?1:clamp((t-route.quote)/(route.second-route.quote));
+  shade=entry*(1-part(t,route.collect+80,route.third-100));
   recall=false;paint();
-  active(t<route.second?0:t<route.third-345?1:2);
+  active(t<route.second&&!directSearch()?0:t<route.third-345?1:2);
 }
 let settleTimer=0,earlyScroll=false,guided=true,requested='',lastForward=0,touchY=0;
 let rest='',edge=-1,releaseTimer=0;
@@ -2458,10 +2464,11 @@ function enterView(settled=true){
   if(y>=one.stage-.21*h&&y<=one.stage+.16*h)until[0]=limits[0];
   if(y<edge-36)requested='';
   if(comingIn&&times[0]>=limits[0])until[1]=Math.max(until[1],route.search);
+  // Search owns the background from the title stop, even on a reverse scroll.
+  targetShade=comingIn&&y<two.stage+.52*h?1:0;
   if(atGrid&&y<two.stage+.52*h&&(!guided||times[1]>=route.ready)){
     until[1]=limits[1];
     times[1]=Math.max(times[1],route.search);
-    targetShade=1;
   }
   if(settled){
     if(y>=one.stage-h*.2)until[0]=limits[0];
@@ -2477,7 +2484,6 @@ function enterView(settled=true){
     if(!recall&&y>=two.stage+h*.94){
       recall=true;lastPaint[1]=null;
     }
-    targetShade=atGrid&&y<two.stage+.52*h&&until[1]===limits[1]?1:0;
   }else if(y>two.stage+.42*h&&times[1]>=limits[1])targetShade=0;
   queue();
 }
@@ -2522,7 +2528,8 @@ function tick(now){
     if(clock>=task.to)release();else queue();
     return;
   }
-  const delta=Math.min(Math.abs(targetShade-shade),dt/495);
+  const fade=scrollY<measured[1].stage?route.second-route.quote:495;
+  const delta=Math.min(Math.abs(targetShade-shade),dt/fade);
   shade+=Math.sign(targetShade-shade)*delta;
   // Pause an independent clock when its entire stage is off screen.
   // A scroll or resize queues the next tick. Explicit playback owns its pan.
@@ -2593,10 +2600,11 @@ function show(i){
   run(stepStarts[i],sceneEnds[i]);
 }
 function staticLayout(){
+  palette(current===1?1:0);
   titles.forEach(item=>item.draw(Infinity));
   cube.measure(chapters[1].getBoundingClientRect());
   cube.draw(travel+cube.duration);
-  marketLabel(Infinity);todo(Infinity);
+  todo(Infinity);
 }
 function onScroll(){
   if(dialog.open||Math.abs(scrollY-ownY)<.76)return;
@@ -2677,7 +2685,7 @@ motion.addEventListener('change',()=>location.reload());
 function init(){
   const i=anchor(),params=new URLSearchParams(location.search);
   if(motion.matches){
-    staticLayout();show(Math.max(0,i));return;
+    show(Math.max(0,i));return;
   }
   measure();
   if(params.has('goal')){seek(route.search);release()}

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC_HASHES = {
     "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
     "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
-    "how-it-works/index.html": "692959e2cecaff95b25de023fcc00057703805de6a731044cb04ad46e79aa47c",
+    "how-it-works/index.html": "e1514323467a8a4e9e46752d292d1da4c34c0d2afde5345723e280175e8ed2bc",
     "index.html": "6a75014e344a8abddd6f0c12572b0dc0448cb8bf7b3b639af933088e55c9691b",
     "mara-at-work.html": "b75d82d45fb786897161e00dc9678c8c40b4ae9a2f3fa03de3d8c5dc73e8ea6a",
     "dot-type.css": "1fc12f439413b542f269c714c5c52dd243c3fd914ec2248517aa99513128c100",
@@ -79,6 +79,10 @@ class LandingPublicationTests(unittest.TestCase):
         self.assertIn('href="https://foound.ai/"', page)
         self.assertIn('class="sign" href="https://app.foound.ai/"', page)
         self.assertIn('prefers-reduced-motion: reduce', page)
+        chapters = page.split('<nav aria-label="Chapters">', 1)[1].split('</nav>', 1)[0]
+        self.assertEqual(re.findall(r'<a href="#([^"]+)"[^>]*>([^<]+)</a>', chapters),
+                         [('brief', 'Learn'), ('search', 'Search'), ('picks', 'Results')])
+        self.assertNotIn('Example search for Mara', page)
         for anchor in ('brief', 'search', 'picks'):
             self.assertIn(f'href="#{anchor}"', page)
             self.assertIn(f'id="{anchor}"', page)
