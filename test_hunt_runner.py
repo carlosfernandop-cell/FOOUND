@@ -141,8 +141,8 @@ class MemoryDb(hr.HuntDb):
                 return
         raise RuntimeError("no such edition")
 
-    def replace_empty(self, previous, row):
-        assert previous["outcome"] == "empty"
+    def replace_checked(self, previous, row):
+        assert previous["outcome"] in ("empty", "seats")
         self.replace_edition(previous["id"], row)
 
     def agent_no(self, agent_id: str):
@@ -1220,7 +1220,7 @@ def test_empty_repair_write_compares_original_receipt():
     row = {"agent_id": "member", "edition_date": "2026-01-15", "brief_version": 3,
            "outcome": "seats"}
     try:
-        hr.RestDb.replace_empty(db, previous, row)
+        hr.RestDb.replace_checked(db, previous, row)
     except hr.HuntError:
         pass
     else:
@@ -1835,7 +1835,7 @@ def test_r_edition_html_contract():
         "market_fetched": 3, "eligible": 3,
         "set_aside": {"title": 0, "place": 0, "twice": 0, "unreadable": 0}, "excluded": 0,
         "second_look": 0, "legacy_hits": 0, "read": 3,
-        "unread": 0, "seated": 2, "refused": 1,
+        "unread": 0, "seated": 2, "refused": 1, "worth_exploring": 0,
         "model_reads_attempted": 3, "model_reads_failed": 0, "model_reads_remembered": 0}, p["counts"])
     check("R payload sources (Move 3): the universe is recorded with the edition",
           p["counts"].get("sources") == p["sources"]["selected"] > 0
@@ -2241,7 +2241,7 @@ def _live_run(raw, *, score_fit, deep_look, write_brief, key="k", agent_no=1, ou
     buf = out if out is not None else io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            hr.Runner(db, collector=lambda _c: raw, today=FROZEN_TODAY, fetch_jd=lambda _u: "",
+            hr.Runner(db, collector=lambda _c: raw, today=FROZEN_TODAY, fetch_jd=lambda _u: "You will lead the design team. " * 12,
                       score=None, profile=FIXTURE_PROFILE, state_loader=lambda _a, _n: None).run()
     finally:
         for k, v in saved.items():
@@ -2663,7 +2663,7 @@ def test_p_second_client_is_judged_from_memory_without_profile_md():
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
-            hr.Runner(db, collector=lambda _c: raw, today=FROZEN_TODAY, fetch_jd=lambda _u: "",
+            hr.Runner(db, collector=lambda _c: raw, today=FROZEN_TODAY, fetch_jd=lambda _u: "You will lead the design team. " * 12,
                       score=None, profile=None, state_loader=lambda _a, _n: None).run()
     finally:
         for k, v in saved.items():
@@ -3531,3 +3531,32 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_reassess_current_edition_once_without_losing_seats_or_receipts():
+    from unittest.mock import patch
+    db = MemoryDb()
+    aid = _ready_agent(db, {"search_queries": ["Creative Director"],
+                            "accepted_locations": ["London"]})
+    source = db.add_job(aid, "first_edition")
+    raw = [{"title": "Creative Director", "company": "Example", "location": "London",
+            "url": "https://example.org/jobs/1"}]
+    with patch.object(hr, "current_engine_sha", return_value="old"):
+        _runner(db, raw, score=lambda *args: (70, "why", "risk")).run()
+    req = dict(reassess_job=source, brief_version=1, edition_date=FROZEN_TODAY.isoformat())
+    with patch.object(hr, "current_engine_sha", return_value="new"):
+        for extra in (dict(brief_version=2), dict(reassess_job="wrong"), dict(recheck_empty_job=source)):
+            db.add_job(aid, "first_edition", payload=dict(req, **extra))
+            assert _runner(db, raw).run()[0].action == "noop"
+        updated = db.add_job(aid, "first_edition", payload=req)
+        def score(a, p, job, text):
+            job["review"] = dict(work=3, scope=2, craft=3, conflict=False, question="Who decides?")
+            return 57, "Strong craft", "Check scope"
+        assert _runner(db, raw, score=score).run()[0].action == "edition"
+        assert len(db.editions) == 1
+        payload = db.editions[0]["payload"]
+        assert payload["previous_check"]["payload"]["seats"][0]["fit"] == 70
+        assert payload["refused"][0]["worth_exploring"] and payload["counts"]["worth_exploring"] == 1
+        db.add_job(aid, "first_edition", payload=dict(req, reassess_job=updated))
+        with patch.object(hr, "current_engine_sha", return_value="newer"):
+            assert _runner(db, raw).run()[0].action == "noop"

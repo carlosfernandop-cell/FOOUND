@@ -49,6 +49,7 @@ import sys
 
 import market_sources
 import role_discovery
+import posting_review
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
@@ -1268,7 +1269,7 @@ def _fallback_role_key(title: str, company: str, location: str) -> str:
 # ---------------------------------------------------------------------------
 
 REMEMBER_JUDGMENT_DAYS = 14
-JUDGMENT_PROTOCOL = 2
+JUDGMENT_PROTOCOL = 3
 
 
 def judgment_basis(ja, agent, brief: dict, compiled: dict, person: str) -> dict:
@@ -1363,6 +1364,8 @@ def remembered_judgments(prior_payloads: list[dict], today: date,
                 if prev is None or jd >= prev["judged_on"]:
                     out[key] = {"fit": fit, "why": it.get(why_k) or "", "pause": it.get(pause_k) or "",
                                 "judged_on": jd, "evidence_hash": evidence_hash,
+                                "review": it.get("review") if isinstance(it.get("review"), dict) else {},
+                                "signal_hash": it.get("signal_hash"),
                                 "research": dict(it.get("research") or {}),
                                 "deep": dict(it.get("deep") or {})}
     return out
@@ -1722,6 +1725,8 @@ def seat_payload(s: dict) -> dict:
         "posting_evidence": s.get("posting_evidence") or "",
         "judged_on": s.get("judged_on") or "",
         "evidence_hash": s.get("evidence_hash") or "",
+        "review": dict(s.get("review") or {}),
+        "signal_hash": s.get("signal_hash") or "",
         "research": dict(s.get("research") or {}),
         "deep": dict(s.get("deep") or {}),
     }
@@ -1737,9 +1742,13 @@ def refusal_payload(r: dict, relook: bool = False) -> dict:
         "pause": r.get("ai_pause") or "",
         "why": r.get("ai_why") or "",
         "relook": bool(relook),
+        "url": r.get("url") or "",
+        "worth_exploring": posting_review.exploring(r),
         "posting_evidence": r.get("posting_evidence") or "",
         "judged_on": r.get("judged_on") or "",
         "evidence_hash": r.get("evidence_hash") or "",
+        "review": dict(r.get("review") or {}),
+        "signal_hash": r.get("signal_hash") or "",
         "research": dict(r.get("research") or {}),
         "deep": dict(r.get("deep") or {}),
     }
@@ -2337,9 +2346,19 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
             posting = posting_evidence_class(jd)
             job["posting_evidence"] = posting
             read_quality["posting"][posting] = read_quality["posting"].get(posting, 0) + 1
+            if score is None and not posting_review.substantive(jd):
+                # Keep this role in unread, including when all pages were shells.
+                return None, None, None
             r = remembered.get(key)
+            signal = (getattr(state, "reconsider", {}) or {}).get(key) or {}
+            if key in relook_keys and signal.get("id"):
+                event = [key, signal["id"], signal.get("updated_at"), signal.get("created_at")]
+                job["signal_hash"] = hashlib.sha256(json.dumps(event, default=str).encode()).hexdigest()
             if (r is not None and evidence_hash and r["evidence_hash"] == evidence_hash
-                    and key not in relook_keys):
+                    and (key not in relook_keys or
+                         (job.get("signal_hash") and job["signal_hash"] == r["signal_hash"]))):
+                job["review"] = dict(r["review"])
+                job["signal_hash"] = r["signal_hash"]
                 model_reads["remembered"] += 1
                 job["judged_on"] = r["judged_on"]
                 if r["research"]:
@@ -2523,6 +2542,7 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
         "unread": len(unread),
         "seated": n,
         "refused": len(rejects),
+        "worth_exploring": sum(posting_review.exploring(r) for r in rejects),
         "model_reads_attempted": model_reads["attempted"],
         "model_reads_failed": model_reads["failed"],
         "model_reads_remembered": model_reads["remembered"],
@@ -2764,7 +2784,7 @@ class HuntDb:
         Brief's hunt is the day's record."""
         raise NotImplementedError
 
-    def replace_empty(self, previous: dict, row: dict) -> None:
+    def replace_checked(self, previous: dict, row: dict) -> None:
         raise NotImplementedError
 
     def agent_no(self, agent_id: str) -> Optional[int]:
@@ -2959,15 +2979,15 @@ class RestDb(HuntDb):
         body = {k: v for k, v in row.items() if k not in ("agent_id", "edition_date")}
         self._patch(f"editions?id=eq.{edition_id}", body)
 
-    def replace_empty(self, previous: dict, row: dict) -> None:
-        # Compare-and-swap the exact empty receipt. The database also checks
+    def replace_checked(self, previous: dict, row: dict) -> None:
+        # Compare-and-swap the exact completed receipt. The database also checks
         # owner state and the active Brief at write time (migration 017).
         key = previous["payload"]["search_job_id"]
         body = {k: v for k, v in row.items() if k not in ("agent_id", "edition_date")}
         updated = self._patch(
             f"editions?id=eq.{previous['id']}&agent_id=eq.{row['agent_id']}"
             f"&edition_date=eq.{row['edition_date']}&brief_version=eq.{row['brief_version']}"
-            f"&outcome=eq.empty&payload->>search_job_id=eq.{key}&select=id", body)
+            f"&outcome=eq.{previous.get('outcome', 'empty')}&payload->>search_job_id=eq.{key}&select=id", body)
         if len(updated) != 1:
             raise HuntError("edition_persist_failed")
 
@@ -3714,17 +3734,27 @@ class Runner:
         # still cannot overwrite the current edition or spend twice.
         request = decoded_job_payload(job)
         replay = None
-        if "recheck_empty_job" in request:
+        reassess = "reassess_job" in request
+        if reassess or "recheck_empty_job" in request:
             previous = existing[0] if len(existing) == 1 and not stale else {}
             receipt = previous.get("payload") or {}
             counts = receipt.get("counts") or {}
             source = receipt.get("search_job_id")
-            if (previous.get("outcome") != "empty" or receipt.get("seats")
-                    or counts.get("eligible") != 0 or counts.get("seated") != 0
-                    or not counts.get("market_fetched") or receipt.get("previous_check")
-                    or (counts.get("set_aside") or {}).get("title") != counts["market_fetched"]
-                    or not source or not re.fullmatch(r"[0-9a-f-]{36}", str(source))
-                    or request["recheck_empty_job"] != source
+            if reassess:
+                # A service request names exactly one issued edition, once.
+                allowed = ("recheck_empty_job" not in request
+                           and previous.get("outcome") in ("seats", "empty")
+                           and not receipt.get("reassessed")
+                           and receipt.get("judgment_status") == "complete"
+                           and counts.get("read") and counts.get("market_fetched")
+                           and request["reassess_job"] == source)
+            else:
+                allowed = (previous.get("outcome") == "empty" and not receipt.get("seats")
+                           and counts.get("eligible") == 0 and counts.get("seated") == 0
+                           and counts.get("market_fetched") and not receipt.get("previous_check")
+                           and (counts.get("set_aside") or {}).get("title") == counts["market_fetched"]
+                           and request["recheck_empty_job"] == source)
+            if (not allowed or not source or not re.fullmatch(r"[0-9a-f-]{36}", str(source))
                     or request.get("edition_date") != self.today.isoformat()
                     or request.get("brief_version") != brief.get("version")
                     or not receipt.get("engine_sha")
@@ -3802,6 +3832,10 @@ class Runner:
         }
         if replay and not result["counts"].get("market_fetched"):
             raise HuntError("hunt_adapter_failed")
+        if reassess:
+            if result["counts"].get("unread") or not result["counts"].get("read"):
+                raise HuntError("judgment_unavailable")
+            row["payload"]["reassessed"] = True
         replaced_version = stale[0].get("brief_version") if stale else None
         try:
             if replay:
@@ -3809,7 +3843,7 @@ class Runner:
                     "delivered_at": replay.get("delivered_at"),
                     "payload": replay["payload"],
                 }
-                self.db.replace_empty(replay, row)
+                self.db.replace_checked(replay, row)
             elif stale:
                 self.db.replace_edition(stale[0]["id"], row)
             else:
