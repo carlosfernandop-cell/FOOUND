@@ -18,6 +18,7 @@ import re
 import json
 import sys
 import requests
+import posting_review
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -997,7 +998,7 @@ CLAUDE_MODEL  = "claude-sonnet-5"
 # truncated. The reply is billed only for what the model writes, so a higher
 # ceiling costs nothing on reads that finish early.
 FIT_MAX_TOKENS = 1500
-MAX_JD_CHARS  = 6000
+MAX_JD_CHARS  = 12000
 MAX_CANDIDATES_TO_SCORE = 25
 
 def _readable(t: str) -> str:
@@ -1037,14 +1038,21 @@ def fetch_jd_text(url: str) -> str:
     try:
         r = requests.get(url, headers=HEADERS, timeout=15)
         if r.ok:
-            text = _readable(r.text)[:MAX_JD_CHARS]
+            text = posting_review.structured(r.text, url, _apple_hydration(r.text), _readable)
+            if text is None:
+                text = _readable(re.sub(r"<(nav|header|footer)\b[^>]*>.*?</\1>", " ",
+                                        r.text, flags=re.I | re.S))
     except Exception:
         text = ""
-    if len(text) < JD_THIN_CHARS and url in _BOARD_POSTINGS:
+    if not posting_review.substantive(text) and url in _BOARD_POSTINGS:
         better = _board_text(url)
-        if len(better) > len(text):
-            return better[:MAX_JD_CHARS]
+        if posting_review.substantive(better) or len(better) > len(text):
+            text = better
+    if len(text) > MAX_JD_CHARS:
+        # Pay and work arrangements are often below the responsibilities.
+        return text[:MAX_JD_CHARS - 3005] + " ... " + text[-3000:]
     return text
+
 
 def load_profile(agent) -> str:
     try:
@@ -1195,6 +1203,9 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
             '"pause": "<WHAT GIVES ME PAUSE: one sentence, max 140 chars, the honest counterargument — remit too narrow, seniority ambiguity, '
             f"scope skewed to execution, thin posting, location friction. Every role has one; if genuinely nothing, name what {v.subj} should verify first. Same voice.>\"}}"
         )
+        private = bool(getattr(agent, "working_brief_text", ""))
+        if private:
+            prompt = prompt.rsplit("Return ONLY a JSON object", 1)[0] + posting_review.RUBRIC
         for attempt in (1, 2):
             r = requests.post(
                 "https://api.anthropic.com/v1/messages",
@@ -1216,9 +1227,17 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
                 return None, None, None
             body = r.json()
             text = "".join(b.get("text", "") for b in body.get("content", []))
-            score, why, pause, reason = _fit_reply(text, str(body.get("stop_reason") or ""))
-            if not reason:
-                return score, why, pause
+            if private:
+                parsed = posting_review.grade(text, jd_text)
+                if parsed:
+                    score, why, pause, job["review"] = parsed
+                    return score, why, pause
+                prompt += "\nRetry with the exact schema. Copy evidence verbatim from the posting."
+                reason = "truncated" if body.get("stop_reason") == "max_tokens" else "incomplete"
+            else:
+                score, why, pause, reason = _fit_reply(text, str(body.get("stop_reason") or ""))
+                if not reason:
+                    return score, why, pause
             # Length, never text: the reply speaks to the client about their
             # private Brief, and this line reaches the public Actions log.
             print(f"  [Fit attempt {attempt}] unusable reply ({reason}): {len(text)} chars")

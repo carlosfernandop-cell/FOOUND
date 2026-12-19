@@ -673,3 +673,46 @@ def test_candidate_draft_whole_document_and_ground_types():
         for bad in ("text", 1, {}, True):
             reply = json.dumps({**body, section: bad})
             assert cd.parse_candidate_draft(reply, ["a"]) == (None, "malformed_sections")
+
+
+def test_read_structured_job_and_keep_pay():
+    import posting_review as pr
+    import json
+    ja = _ja()
+    url = "https://example.org/jobs/123456"
+    text = "You will lead the studio and set direction. " * 13
+    data = {"@type": "JobPosting", "url": url + "-studio", "description": text,
+            "baseSalary": {"currency": "USD", "value": 100000}}
+    page = '<script type="application/ld+json">' + json.dumps({"@graph": [data]}) + '</script>'
+    result = pr.structured(page, url, None, ja._readable)
+    assert pr.substantive(result) and "100000" in result
+    assert not pr.structured(page, url + "0", None, ja._readable)
+    assert not pr.structured(page + page, url, None, ja._readable)
+    assert not pr.substantive("Careers sign in search terms home " * 40)
+    job = {"positionId": "123456", "description": text, "postingFooters": [
+        {"localizations": {"en_US": [{"content": "Pay range and equity."}]}}]}
+    state = {"loaderData": {"jobDetails": {"jobsData": job}}}
+    assert "equity" in pr.structured("", url, state, ja._readable)
+    assert not pr.structured("", url + "7", state, ja._readable)
+
+
+def test_review_requires_evidence_and_keeps_exploration_separate():
+    import posting_review as pr
+    import json
+    jd = "You will lead the studio and own the creative work."
+    base = dict(work=3, scope=2, craft=3, direction=3, terms=2, conflict=False,
+                why="The studio needs your hiring experience.", pause="Reporting line unclear.",
+                evidence="lead the studio and own the creative work", question="Who signs off?")
+    def grade(**kw):
+        return pr.grade(json.dumps(dict(base, **kw)), jd)
+    assert not grade(evidence="text that is not from this job")
+    assert not grade(scope=True) and not grade(work=5) and not grade(question="vague")
+    fit, why, pause, review = grade()
+    assert fit == 59
+    role = dict(fit=fit, review=review, ai_why=why)
+    assert pr.exploring(role)
+    assert not pr.exploring(dict(role, fit=60))
+    assert not pr.exploring(dict(role, research={"status": "applied"}))
+    assert grade(conflict=True)[0] < 50 and grade(work=1)[0] < 50
+    assert grade(scope=3, question="")[0] >= 60
+    assert not pr.exploring(dict(role, review=dict(review, question="")))
