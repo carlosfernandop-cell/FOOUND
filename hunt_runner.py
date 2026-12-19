@@ -48,6 +48,7 @@ import re
 import sys
 
 import market_sources
+import role_discovery
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
@@ -937,7 +938,8 @@ def compile_from_content(content, compiled_at: str | None = None,
     location_phrases = Brief places as written
     accepted_locations = places expanded through LOCATION_GAZETTEER
     exclude_type  = Brief exclusions ∪ ENGINE_DEFAULT_EXCLUDES
-    search_queries = engine default market queries (Workday / Netflix)
+    discovery_phrases = equivalent role names for review, never a fit decision
+    search_queries = Brief-derived queries including alternatives within the cap
     priority_companies = structured only
 
     READY iff ≥1 include phrase and ≥1 accepted location. Never 'limited'.
@@ -1039,14 +1041,26 @@ def compile_from_content(content, compiled_at: str | None = None,
     compiled_at = compiled_at or datetime.now(timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
+    alternatives = role_discovery.variants(families, content, expand_role_family)
+    queries = search_queries_for(families)
+    # Add quoted alternatives *after* the original queries, retaining the
+    # same per-source cap and the member's original families for judgment.
+    for phrase in alternatives:
+        if (phrase in include or phrase.startswith(("director ", "vp ", "chief "))
+                or phrase == "head of brand creative"):
+            continue
+        query = f'"{phrase}"'
+        if len(queries) < MAX_SEARCH_QUERIES and query not in queries:
+            queries.append(query)
     cfg = {
         "subjects_used": subjects_used,
+        "discovery_phrases": alternatives,
         "families": families,
         "include": include,
         "exclude_type": exclude,
         "location_phrases": location_phrases,
         "accepted_locations": accepted,
-        "search_queries": search_queries_for(families),
+        "search_queries": queries,
         "priority_companies": priority,
         "seat_cap": bags["seat_cap"],
         "compiled_at": compiled_at,
@@ -1074,6 +1088,7 @@ def compiled_config_hash(compiled: dict) -> str:
     body = {
         "families": compiled.get("families") or [],
         "include": compiled.get("include") or [],
+        "discovery_phrases": compiled.get("discovery_phrases") or [],
         "exclude_type": compiled.get("exclude_type") or [],
         "accepted_locations": compiled.get("accepted_locations") or [],
         "priority_companies": compiled.get("priority_companies") or [],
@@ -1253,7 +1268,7 @@ def _fallback_role_key(title: str, company: str, location: str) -> str:
 # ---------------------------------------------------------------------------
 
 REMEMBER_JUDGMENT_DAYS = 14
-JUDGMENT_PROTOCOL = 1
+JUDGMENT_PROTOCOL = 2
 
 
 def judgment_basis(ja, agent, brief: dict, compiled: dict, person: str) -> dict:
@@ -2260,13 +2275,16 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
     eligible: list[dict] = []
     seen: set[str] = set()
     set_aside = {"title": 0, "place": 0, "twice": 0, "unreadable": 0}
+    alternatives = compiled.get("discovery_phrases") or []
+    additional = 0
     for job in raw or []:
         if not isinstance(job, dict):
             set_aside["unreadable"] += 1
             continue
         title = job.get("title") or ""
         loc = job.get("location") or ""
-        if not ja.passes_title(agent, title):
+        direct = ja.passes_title(agent, title)
+        if not direct and not role_discovery.related(title, alternatives, agent.exclude_type):
             set_aside["title"] += 1
             continue
         if not ja.passes_location(agent, loc):
@@ -2282,6 +2300,8 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
         seen.add(key)
         row = dict(job)
         row["role_key"] = key
+        if not direct:
+            additional += 1
         row.setdefault("source", "hunt")
         eligible.append(row)
     n_eligible = len(eligible)
@@ -2554,6 +2574,11 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
     }
     html_doc = render_edition_html(seats, context)
     payload = build_payload(seats, compiled, current_engine_sha(), ledger)
+    payload["discovery"] = {"additional_eligible": additional}
+    warning = role_discovery.diagnostic(counts, prior_payloads, brief.get("version"))
+    if warning:
+        payload["discovery"]["diagnostic"] = warning
+        log.warning("discovery role_filter_empty checks=%d", warning["checks"])
     return {
         "seats": seats,
         "html": html_doc,
@@ -2739,6 +2764,9 @@ class HuntDb:
         Brief's hunt is the day's record."""
         raise NotImplementedError
 
+    def replace_empty(self, previous: dict, row: dict) -> None:
+        raise NotImplementedError
+
     def agent_no(self, agent_id: str) -> Optional[int]:
         raise NotImplementedError
 
@@ -2914,7 +2942,7 @@ class RestDb(HuntDb):
     def editions_for_day(self, agent_id: str, day: date) -> list[dict]:
         return self._get(
             f"editions?agent_id=eq.{agent_id}&edition_date=eq.{day.isoformat()}"
-            "&select=id,agent_id,edition_date,brief_version,payload,html,outcome"
+            "&select=id,agent_id,edition_date,brief_version,payload,html,outcome,delivered_at"
         )
 
     def prior_edition_payloads(self, agent_id: str) -> list[dict]:
@@ -2930,6 +2958,18 @@ class RestDb(HuntDb):
     def replace_edition(self, edition_id: str, row: dict) -> None:
         body = {k: v for k, v in row.items() if k not in ("agent_id", "edition_date")}
         self._patch(f"editions?id=eq.{edition_id}", body)
+
+    def replace_empty(self, previous: dict, row: dict) -> None:
+        # Compare-and-swap the exact empty receipt. The database also checks
+        # owner state and the active Brief at write time (migration 017).
+        key = previous["payload"]["search_job_id"]
+        body = {k: v for k, v in row.items() if k not in ("agent_id", "edition_date")}
+        updated = self._patch(
+            f"editions?id=eq.{previous['id']}&agent_id=eq.{row['agent_id']}"
+            f"&edition_date=eq.{row['edition_date']}&brief_version=eq.{row['brief_version']}"
+            f"&outcome=eq.empty&payload->>search_job_id=eq.{key}&select=id", body)
+        if len(updated) != 1:
+            raise HuntError("edition_persist_failed")
 
     def agent_no(self, agent_id: str) -> Optional[int]:
         if not agent_id:
@@ -3670,7 +3710,31 @@ class Runner:
         # come from it.
         stale = [e for e in existing
                  if brief.get("version") is not None and e.get("brief_version") != brief.get("version")]
-        if existing and not stale:
+        # Service-only recovery after a discovery fix. Ordinary daily jobs
+        # still cannot overwrite the current edition or spend twice.
+        request = decoded_job_payload(job)
+        replay = None
+        if "recheck_empty_job" in request:
+            previous = existing[0] if len(existing) == 1 and not stale else {}
+            receipt = previous.get("payload") or {}
+            counts = receipt.get("counts") or {}
+            source = receipt.get("search_job_id")
+            if (previous.get("outcome") != "empty" or receipt.get("seats")
+                    or counts.get("eligible") != 0 or counts.get("seated") != 0
+                    or not counts.get("market_fetched") or receipt.get("previous_check")
+                    or (counts.get("set_aside") or {}).get("title") != counts["market_fetched"]
+                    or not source or not re.fullmatch(r"[0-9a-f-]{36}", str(source))
+                    or request["recheck_empty_job"] != source
+                    or request.get("edition_date") != self.today.isoformat()
+                    or request.get("brief_version") != brief.get("version")
+                    or not receipt.get("engine_sha")
+                    or current_engine_sha() in ("unknown", receipt["engine_sha"])):
+                self.db.complete(job["id"])
+                report.action = "noop"
+                report.detail["reason"] = "recheck_obsolete"
+                return report
+            replay = previous
+        if existing and not stale and not replay:
             self.db.complete(job["id"])
             log.info("first_edition noop job=%s existing=%d", job["id"], len(existing))
             report.action = "noop"
@@ -3736,9 +3800,17 @@ class Runner:
             "outcome": result["outcome"],
             "delivered_at": now,
         }
+        if replay and not result["counts"].get("market_fetched"):
+            raise HuntError("hunt_adapter_failed")
         replaced_version = stale[0].get("brief_version") if stale else None
         try:
-            if stale:
+            if replay:
+                row["payload"]["previous_check"] = {
+                    "delivered_at": replay.get("delivered_at"),
+                    "payload": replay["payload"],
+                }
+                self.db.replace_empty(replay, row)
+            elif stale:
                 self.db.replace_edition(stale[0]["id"], row)
             else:
                 self.db.insert_edition(row)

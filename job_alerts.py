@@ -76,13 +76,18 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleW
 # Filter helpers
 # ======================================================================
 
+_SENIOR_PREFIX = re.compile(r"\bsr\.?\s+")
+
+
 def passes_title(agent, title: str) -> bool:
     t = title.lower()
-    if not any(k in t for k in agent.include):
+    # Job boards abbreviate the rank. Keep the approved rank and craft
+    # together and apply exclusions to both spellings before admitting a job.
+    expanded = _SENIOR_PREFIX.sub("senior ", t) if "sr" in t else t
+    if not any(k in t or (expanded != t and k in expanded) for k in agent.include):
         return False
-    if any(k in t for k in agent.exclude_type):
-        return False
-    return True
+    return not any(k in t or (expanded != t and k in expanded) for k in agent.exclude_type)
+
 
 def passes_location(agent, location: str) -> bool:
     if not location:
@@ -1170,8 +1175,13 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
             f"You are judging ONE role for {v.OBJ} specifically, and you will present "
             f"your reasoning to {v.obj} directly.\n\n"
             + working_brief_block(agent)
-            +
-            f"CANDIDATE PROFILE:\n{profile}\n\n"
+            + ("Assess seniority from actual ownership, decision authority, team, scope and hands-on work. "
+               "A missing Senior prefix is not evidence of lower scope. For a relevant company, "
+               "consider equivalent titles on their responsibilities. Company reputation alone is not fit. "
+               "Assess compensation when disclosed, work location, leadership access and the person's goals. "
+               "Respect explicit limits. Flag missing evidence and never infer pay or scope from brand.\n\n"
+               if getattr(agent, "working_brief_text", "") else "")
+            + f"CANDIDATE PROFILE:\n{profile}\n\n"
             f"ROLE: {job['title']} at {job['company']} — {job.get('location','')}\n\n"
             + (f"NOTE: {v.Subj} {v.has} flagged {job['company']} as a priority target — {v.subj} asked {v.poss} agent to watch this company closely. "
                f"Weigh {v.poss} stated affinity as real fit-relevant information, but stay honest about the role itself.\n\n"
