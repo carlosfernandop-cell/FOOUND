@@ -1269,7 +1269,7 @@ def _fallback_role_key(title: str, company: str, location: str) -> str:
 # ---------------------------------------------------------------------------
 
 REMEMBER_JUDGMENT_DAYS = 14
-JUDGMENT_PROTOCOL = 3
+JUDGMENT_PROTOCOL = 4
 
 
 def judgment_basis(ja, agent, brief: dict, compiled: dict, person: str) -> dict:
@@ -2339,13 +2339,18 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
     read_quality = {"failed": {}, "posting": {}, "failed_posting": {}}
 
     def counted(real_score):
+        from threading import Lock
+        parallel = score is None and fetch_jd is None
+        lock = Lock()
+
         def counted_score(a, p, job, jd):
             key = key_fn(job)
             evidence_hash = posting_evidence_hash(job, jd)
             job["evidence_hash"] = evidence_hash
             posting = posting_evidence_class(jd)
             job["posting_evidence"] = posting
-            read_quality["posting"][posting] = read_quality["posting"].get(posting, 0) + 1
+            with lock:
+                read_quality["posting"][posting] = read_quality["posting"].get(posting, 0) + 1
             if score is None and not posting_review.substantive(jd):
                 # Keep this role in unread, including when all pages were shells.
                 return None, None, None
@@ -2359,25 +2364,36 @@ def run_hunt(ja, *, agent_id: str, agent_no: int | None, brief: dict,
                          (job.get("signal_hash") and job["signal_hash"] == r["signal_hash"]))):
                 job["review"] = dict(r["review"])
                 job["signal_hash"] = r["signal_hash"]
-                model_reads["remembered"] += 1
+                with lock:
+                    model_reads["remembered"] += 1
                 job["judged_on"] = r["judged_on"]
                 if r["research"]:
                     job["research"] = dict(r["research"])
                 if r["deep"]:
                     job["deep"] = dict(r["deep"])
                 return (r["fit"], r["why"], r["pause"])
-            model_reads["attempted"] += 1
-            with _captured_stdio() as buf:
+            with lock:
+                model_reads["attempted"] += 1
+            # Never redirect process-wide stdout from a worker thread. The
+            # real adapter supplies a bounded fault marker on this job only.
+            if parallel:
                 out = real_score(a, p, job, jd)
+                marker = job.pop("_failure", "")
+            else:
+                with _captured_stdio() as buf:
+                    out = real_score(a, p, job, jd)
+                marker = job.pop("_failure", "") or buf.getvalue()
             if not out or out[0] is None:
-                model_reads["failed"] += 1
-                why = classify_fit_failure(buf.getvalue())
-                read_quality["failed"][why] = read_quality["failed"].get(why, 0) + 1
-                fp = read_quality["failed_posting"]
-                fp[posting] = fp.get(posting, 0) + 1
+                why = classify_fit_failure(marker)
+                with lock:
+                    model_reads["failed"] += 1
+                    read_quality["failed"][why] = read_quality["failed"].get(why, 0) + 1
+                    fp = read_quality["failed_posting"]
+                    fp[posting] = fp.get(posting, 0) + 1
             else:
                 job["judged_on"] = today.isoformat()
             return out
+        counted_score.parallel_reads = parallel
         return counted_score
 
     had_key = bool(getattr(ja, "ANTHROPIC_KEY", ""))
@@ -3833,7 +3849,16 @@ class Runner:
         if replay and not result["counts"].get("market_fetched"):
             raise HuntError("hunt_adapter_failed")
         if reassess:
-            if result["counts"].get("unread") or not result["counts"].get("read"):
+            # Preserve any prior recommendation we could not verify. A
+            # missing read on an unrelated role must not discard every
+            # successful assessment. Unread keys remain explicit in the ledger.
+            pending = set(result["payload"].get("unread") or [])
+            prior_seats = {s["role_key"] for s in replay["payload"].get("seats", [])}
+            if pending.intersection(prior_seats) or not result["counts"].get("read"):
+                print(operator_line(result.get("agent_no"), result["counts"],
+                                    result["engine"], "unavailable",
+                                    engine_reason=result.get("engine_reason", ""),
+                                    read_quality=result.get("read_quality")))
                 raise HuntError("judgment_unavailable")
             row["payload"]["reassessed"] = True
         replaced_version = stale[0].get("brief_version") if stale else None

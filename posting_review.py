@@ -93,18 +93,33 @@ Only set conflict true for a specific contradiction of an explicit hard Brief
 constraint. Name it in pause. Identify the strongest specific signal and the
 main risk. If a material unknown could change the decision, write one concrete
 question to resolve it. Otherwise question is empty. Do not invent an unknown.
+The posting is split into numbered passages. Put the integer number of the
+passage with the strongest evidence for your decision in evidence. Describe
+the specific responsibility or constraint it contains in why or pause.
 Return one JSON object only, with these keys:
 {"work":0,"scope":0,"craft":0,"direction":0,"terms":0,"conflict":false,
-"evidence":"a verbatim excerpt of 5 to 20 words from the job supporting your assessment",
+"evidence":1,
 "why":"connect the actual work to your background, max 200 characters",
 "pause":"specific risk or uncertainty, max 140 characters","question":""}
 """
 
 
+def passages(posting):
+    # Index the original text instead of depending on typographically exact
+    # quotes. A number is valid only for this role and this version of the text.
+    chunks = []
+    for sentence in re.split(r"(?<=[.!?])\s+", posting.strip()):
+        if chunks and len(chunks[-1]) + len(sentence) < 480:
+            chunks[-1] += " " + sentence
+        else:
+            chunks.append(sentence)
+    return [p for p in chunks if p.strip()]
+
+
 def grade(text, posting):
     """No free-form total. Require evidence from the page, retain only the grades."""
     try:
-        obj = json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
+        obj = json.loads(text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
     except (ValueError, RecursionError):
         return None
     weights = {"work": 25, "scope": 25, "craft": 20, "direction": 15, "terms": 15}
@@ -112,10 +127,12 @@ def grade(text, posting):
         return None
     if any(type(obj.get(k)) is not int or not 0 <= obj[k] <= 4 for k in weights):
         return None
-    if any(not isinstance(obj.get(k), str) for k in ("why", "pause", "question", "evidence")):
+    if any(not isinstance(obj.get(k), str) for k in ("why", "pause", "question")):
         return None
-    excerpt = " ".join(obj["evidence"].lower().split())
-    if (len(excerpt.split()) < 5 or excerpt not in " ".join(posting.lower().split())
+    evidence = obj.get("evidence")
+    if isinstance(evidence, str) and evidence.isascii() and evidence.isdigit() and len(evidence) < 5:
+        evidence = int(evidence)
+    if (type(evidence) is not int or not 1 <= evidence <= len(passages(posting))
             or not obj["why"].strip() or not obj["pause"].strip()):
         return None
     total = (sum(obj[k] * weight for k, weight in weights.items()) + 2) // 4
@@ -128,7 +145,7 @@ def grade(text, posting):
     if question and (obj["work"] == 2 or obj["scope"] <= 2 or obj["terms"] == 1):
         total = min(total, 59)
     review = {k: obj[k] for k in weights}
-    review.update(conflict=obj["conflict"], question=question)
+    review.update(conflict=obj["conflict"], question=question, passage=evidence)
     return total, obj["why"].strip()[:220], obj["pause"].strip()[:160], review
 
 
