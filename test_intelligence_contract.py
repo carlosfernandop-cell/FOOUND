@@ -349,3 +349,21 @@ def test_parallel_private_reads_use_their_own_passages_and_keep_partial_results(
     role, = result["payload"]["refused"]
     assert role["company"] == "Fixture One" and role["worth_exploring"]
     assert role["review"]["passage"] == 1 and result["payload"]["judgment_status"] == "incomplete"
+
+
+def test_private_fit_retry_after_truncation_has_more_room_and_never_saves_a_fragment():
+    ja = hr._import_job_alerts_adapters()
+    agent = copy.copy(ja.load_agent_config("001"))
+    agent.working_brief_text = json.dumps(BRIEF["content"])
+    job = dict(JOBS[0])
+    def response(stop, why):
+        data = dict(work=3, scope=3, craft=3, direction=3, terms=2, conflict=False,
+                    why=why, pause="Check the budget.", evidence=1, question="")
+        return SimpleNamespace(ok=True, json=lambda: {"stop_reason": stop,
+            "content": [{"type": "text", "text": json.dumps(data)}]})
+    with patch.object(ja.requests, "post", side_effect=[
+            response("max_tokens", "Partial judgment."), response("end_turn", "Full assessment.")]) as send:
+        score, why, _ = ja.score_fit(agent, "Confirmed fixture.", job, JD)
+    first, retry = [c.kwargs["json"]["max_tokens"] for c in send.call_args_list]
+    assert 8192 <= first < retry
+    assert score >= 60 and why == "Full assessment." and job["review"]["passage"] == 1
