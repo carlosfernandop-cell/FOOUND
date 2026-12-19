@@ -141,6 +141,10 @@ class MemoryDb(hr.HuntDb):
                 return
         raise RuntimeError("no such edition")
 
+    def replace_empty(self, previous, row):
+        assert previous["outcome"] == "empty"
+        self.replace_edition(previous["id"], row)
+
     def agent_no(self, agent_id: str):
         return self.agent_numbers.get(agent_id)
 
@@ -1120,6 +1124,16 @@ def test_e_c1_location_recall_fixtures():
 
 def test_e_role_gate_j3_preserved():
     ja, agent = _specimen_agent()
+    from types import SimpleNamespace
+    senior = SimpleNamespace(include=["senior product designer"], exclude_type=["contractor"])
+    for title in ("Senior Product Designer", "Sr. Product Designer", "SR Product Designer, Growth",
+                  "Sr.  Product Designer"):
+        check(f"E senior spelling passes {title}", ja.passes_title(senior, title))
+    for title in ("Product Designer", "Principal Product Designer", "Sr. Product Manager",
+                  "Sr. Product Designer, Contractor", "ASR Product Designer"):
+        check(f"E senior spelling preserves limits {title}", not ja.passes_title(senior, title))
+    senior.exclude_type = ["senior"]
+    check("E senior spelling cannot bypass exclusion", not ja.passes_title(senior, "Sr. Product Designer"))
     for title in ("Creative Director, Marketing", "Senior Creative Director",
                   "Executive Creative Director", "Head of Brand, Creative Studio",
                   "VP, Brand Creative", "Group Creative Director, Apple Music",
@@ -1130,6 +1144,124 @@ def test_e_role_gate_j3_preserved():
                   "Senior Software Engineer - GPU Local AI Platforms",
                   "Creative Director Intern", "Brand Designer", "Head of Creative Operations Contractor"):
         check(f"E role fails '{title}'", not ja.passes_title(agent, title))
+
+
+
+def test_equivalent_roles_preserve_function_exclusions_and_explicit_level():
+    from role_discovery import related
+    for family, yes, no in [
+        ("Senior Creative Director",
+         ["Creative Director", "Principal Creative Director", "Executive Creative Director",
+          "Director, Creative Brand Experience", "Head of Creative", "CD, Brand", "Group CD",
+          "Creative Lead", "Creative Director, Brand (Art)"],
+         ["Junior Creative Director", "Associate Creative Director", "Account Director, Creative",
+          "VP Finance", "CI/CD Engineer", "Executive Assistant to Creative Director",
+          "Brand Designer", "Creative Director, Contractor", "Creative Lead, Part-Time"]),
+        ("Senior Product Designer", ["Product Designer", "Principal Product Designer"],
+         ["Product Manager", "Junior Product Designer", "Product Designer Intern"]),
+        ("Senior Software Engineer", ["Software Engineer", "Staff Software Engineer"],
+         ["Engineering Manager", "Software Engineer, Contract", "Software Engineering Intern"]),
+    ]:
+        content = {"search_queries": [family], "accepted_locations": ["remote"],
+                   "exclude_type": ["contract"]}
+        cfg = hr.compile_from_content(content)
+        alternatives = cfg["discovery_phrases"]
+        assert cfg["families"] == [family.lower()]
+        assert len(cfg["search_queries"]) <= hr.MAX_SEARCH_QUERIES
+        for title in yes:
+            assert related(title, alternatives, cfg["exclude_type"]), title
+        for title in no:
+            assert not related(title, alternatives, cfg["exclude_type"]), title
+        for setting in ({"strict_seniority": True}, {"exact_title": True},
+                        {"constraint": "Senior roles only"}):
+            assert not hr.compile_from_content(dict(content, **setting))["discovery_phrases"]
+    assert not related("Sr. Product Designer", ["product designer"], ["senior"])
+    assert not hr.compile_from_content({"search_queries": ["Senior Manager"]})["discovery_phrases"]
+
+
+def test_role_discovery_holds_location_and_fit():
+    db = MemoryDb()
+    aid = _ready_agent(db, {"search_queries": ["Senior Creative Director"],
+                             "accepted_locations": ["London"]})
+    db.add_job(aid, "first_edition")
+    jobs = [{"title": title, "company": "Example", "location": city,
+             "url": f"https://example.org/jobs/{i}"}
+            for i, (title, city) in enumerate([
+                ("Creative Director", "London"), ("Head of Creative", "London"),
+                ("CD", "Tokyo"), ("Creative Director Intern", "London"),
+                ("Account Director, Creative", "London")])]
+    _runner(db, jobs, score=_score_by_title({
+        "Creative Director": (82, "fit", "check"),
+        "Head of Creative": (31, "weak", "scope")})).run()
+    p = db.editions[0]["payload"]
+    assert [s["title"] for s in p["seats"]] == ["Creative Director"]
+    assert p["counts"]["eligible"] == p["discovery"]["additional_eligible"] == 2
+    assert p["counts"]["set_aside"]["place"] == 1
+    assert p["counts"]["refused"] == 1
+
+
+def test_diagnose_five_consecutive_role_filter_stops():
+    from role_discovery import diagnostic
+    c = {"market_fetched": 50, "eligible": 0, "set_aside": {"title": 50}}
+    prior = [{"authority": {"brief_version": 3}, "counts": c}] * 4
+    assert diagnostic(c, prior, 3) == {"reason": "role_filter_empty", "checks": 5}
+    assert not diagnostic(c, prior[:3], 3)
+    assert not diagnostic(c, prior, 4)
+    assert not diagnostic(dict(c, market_fetched=0), prior, 3)
+    assert not diagnostic(dict(c, eligible=1), prior, 3)
+    assert not diagnostic(dict(c, set_aside={"title": 49, "place": 1}), prior, 3)
+
+
+def test_empty_repair_write_compares_original_receipt():
+    from types import SimpleNamespace
+    calls = []
+    db = SimpleNamespace(_patch=lambda path, body: calls.append((path, body)) or [])
+    previous = {"id": "example", "payload": {"search_job_id": "source"}}
+    row = {"agent_id": "member", "edition_date": "2026-01-15", "brief_version": 3,
+           "outcome": "seats"}
+    try:
+        hr.RestDb.replace_empty(db, previous, row)
+    except hr.HuntError:
+        pass
+    else:
+        raise AssertionError("The original empty result was no longer current")
+    path, body = calls[0]
+    for part in ("id=eq.example", "agent_id=eq.member", "edition_date=eq.2026-01-15",
+                 "brief_version=eq.3", "outcome=eq.empty", "payload->>search_job_id=eq.source"):
+        assert part in path
+    assert "agent_id" not in body and "edition_date" not in body
+
+
+def test_recheck_empty_is_one_time_bounded_and_preserves_prior_receipt():
+    from unittest.mock import patch
+    db = MemoryDb()
+    aid = _ready_agent(db, {"search_queries": ["Senior Creative Director"],
+                             "accepted_locations": ["London"]})
+    source = db.add_job(aid, "first_edition")
+    raw = [{"title": "Writer", "company": "Example", "location": "London",
+            "url": "https://example.org/jobs/1"}]
+    with patch.object(hr, "current_engine_sha", return_value="old"):
+        _runner(db, raw).run()
+    request = {"recheck_empty_job": source, "brief_version": 1,
+               "edition_date": FROZEN_TODAY.isoformat()}
+    runner = _runner(db, [dict(raw[0], title="Creative Director")],
+                     score=_score_by_title({"Creative Director": (84, "fit", "check")}))
+    with patch.object(hr, "current_engine_sha", return_value="old"):
+        db.add_job(aid, "first_edition", payload=request)
+        assert runner.run()[0].action == "noop"
+    with patch.object(hr, "current_engine_sha", return_value="new"):
+        for change in ({"brief_version": 2}, {"edition_date": "2000-01-01"},
+                       {"recheck_empty_job": str(uuid.uuid4())}):
+            db.add_job(aid, "first_edition", payload=dict(request, **change))
+            assert runner.run()[0].action == "noop"
+        db.add_job(aid, "first_edition", payload=request)
+        assert runner.run()[0].action == "edition"
+        assert len(db.editions) == 1
+        payload = db.editions[0]["payload"]
+        assert payload["previous_check"]["payload"]["search_job_id"] == source
+        assert len(payload["seats"]) == 1
+        db.add_job(aid, "first_edition", payload=request)
+        assert runner.run()[0].action == "noop"
 
 
 def test_e_context_cannot_rescue_role():
