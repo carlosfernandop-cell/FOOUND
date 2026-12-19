@@ -1176,7 +1176,10 @@ def _fit_reply(text: str, stop_reason: str = ""):
 def score_fit(agent, profile: str, job: dict, jd_text: str):
     """Ask Claude to argue one role for this candidate: score + the case for,
     and the honest case against. Returns (score, why, pause) or (None, None, None)."""
+    private = bool(getattr(agent, "working_brief_text", ""))
     try:
+        numbered = ("\n".join(f"[{i}] {part}" for i, part in enumerate(
+            posting_review.passages(jd_text), 1)) if private else jd_text)
         v = JudgeVoice(agent)
         prompt = (
             f"You are the personal career agent of {v.one}. Write plainly. Never use em dashes or long dashes anywhere; use commas, colons, or periods instead. "
@@ -1195,7 +1198,7 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
                f"Weigh {v.poss} stated affinity as real fit-relevant information, but stay honest about the role itself.\n\n"
                if job.get("company") in agent.priority_companies else "")
             + f"JOB POSTING TEXT (may include page boilerplate — ignore navigation/footer noise):\n"
-            f"{jd_text or '(no description available — judge from title and company)'}\n\n"
+            f"{numbered or '(no description available — judge from title and company)'}\n\n"
             "Return ONLY a JSON object, no other text:\n"
             f'{{"score": <0-100 integer — {v.rubric} for THIS candidate>, '
             f'"why": "<WHY I CHOSE IT: one or two sentences, max 200 chars, spoken to {v.obj} as you/your (never {v.poss} name, never {v.subj}/{v.poss}). '
@@ -1203,27 +1206,36 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
             '"pause": "<WHAT GIVES ME PAUSE: one sentence, max 140 chars, the honest counterargument — remit too narrow, seniority ambiguity, '
             f"scope skewed to execution, thin posting, location friction. Every role has one; if genuinely nothing, name what {v.subj} should verify first. Same voice.>\"}}"
         )
-        private = bool(getattr(agent, "working_brief_text", ""))
         if private:
             prompt = prompt.rsplit("Return ONLY a JSON object", 1)[0] + posting_review.RUBRIC
         for attempt in (1, 2):
-            r = requests.post(
-                "https://api.anthropic.com/v1/messages",
-                headers={
-                    "x-api-key": ANTHROPIC_KEY,
-                    "anthropic-version": "2023-06-01",
-                    "content-type": "application/json",
-                },
-                json={
-                    "model": CLAUDE_MODEL,
-                    "max_tokens": FIT_MAX_TOKENS,
-                    "messages": [{"role": "user", "content": prompt}],
-                    **({"system": PRIVATE_JUDGMENT_SYSTEM} if getattr(agent, "working_brief_text", "") else {}),
-                },
-                timeout=60,
-            )
+            try:
+                r = requests.post(
+                    "https://api.anthropic.com/v1/messages",
+                    headers={
+                        "x-api-key": ANTHROPIC_KEY,
+                        "anthropic-version": "2023-06-01",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "model": CLAUDE_MODEL,
+                        "max_tokens": FIT_MAX_TOKENS,
+                        "messages": [{"role": "user", "content": prompt}],
+                        **({"system": PRIVATE_JUDGMENT_SYSTEM} if getattr(agent, "working_brief_text", "") else {}),
+                    },
+                    timeout=60,
+                )
+            except (requests.Timeout, requests.ConnectionError):
+                if private and attempt == 1:
+                    continue
+                raise
             if not r.ok:
-                print(f"  [Fit API {r.status_code}] {r.text[:150]}")
+                if private:
+                    job["_failure"] = f"[Fit API {r.status_code}]"
+                    if attempt == 1 and r.status_code in (500, 502, 503, 504, 529):
+                        continue
+                else:
+                    print(f"  [Fit API {r.status_code}] {r.text[:150]}")
                 return None, None, None
             body = r.json()
             text = "".join(b.get("text", "") for b in body.get("content", []))
@@ -1232,7 +1244,7 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
                 if parsed:
                     score, why, pause, job["review"] = parsed
                     return score, why, pause
-                prompt += "\nRetry with the exact schema. Copy evidence verbatim from the posting."
+                prompt += "\nRetry with the exact schema. Evidence must be one integer passage number."
                 reason = "truncated" if body.get("stop_reason") == "max_tokens" else "incomplete"
             else:
                 score, why, pause, reason = _fit_reply(text, str(body.get("stop_reason") or ""))
@@ -1240,10 +1252,16 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
                     return score, why, pause
             # Length, never text: the reply speaks to the client about their
             # private Brief, and this line reaches the public Actions log.
-            print(f"  [Fit attempt {attempt}] unusable reply ({reason}): {len(text)} chars")
+            if private:
+                job["_failure"] = f"unusable reply ({reason})"
+            else:
+                print(f"  [Fit attempt {attempt}] unusable reply ({reason}): {len(text)} chars")
         return None, None, None
     except Exception as e:
-        print(f"  [Fit error] {job['title']}: {e}")
+        if private:
+            job["_failure"] = "[Fit error] timed out" if isinstance(e, requests.Timeout) else "[Fit error]"
+        else:
+            print(f"  [Fit error] {job['title']}: {e}")
         return None, None, None
 
 def rank_with_fit(agent, matches: list, new_keys: set, second_look: set | None = None,
@@ -1283,10 +1301,19 @@ def rank_with_fit(agent, matches: list, new_keys: set, second_look: set | None =
                 and j not in candidates):
             candidates.append(j)   # the person asked: always read in full
             print(f"  [second look] forced full read: {j['company']} — {j['title']}")
-    scored_any = False
-    for j in candidates:
+    def read(j):
         jd = fetch_jd_text(j.get("url", ""))
-        score, why, pause = score_fit(agent, profile, j, jd)
+        return score_fit(agent, profile, j, jd)
+
+    # Only the private runner opts in. Keep tie order independent of latency.
+    if getattr(score_fit, "parallel_reads", False):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(read, candidates))
+    else:
+        results = map(read, candidates)
+    scored_any = False
+    for j, (score, why, pause) in zip(candidates, results):
         if score is not None:
             j["fit"] = score
             j["ai_why"] = why

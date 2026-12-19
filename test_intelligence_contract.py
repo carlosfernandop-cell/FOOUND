@@ -318,3 +318,34 @@ class PromptBoundaries(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_parallel_private_reads_use_their_own_passages_and_keep_partial_results():
+    ja = hr._import_job_alerts_adapters()
+    from threading import Barrier
+    gate = Barrier(2, timeout=4)
+    def fetch(url, **kwargs):
+        gate.wait()
+        return SimpleNamespace(ok=True, text=("You will lead the studio. " + JD) * 5)
+    def respond(*args, **kwargs):
+        prompt = kwargs["json"]["messages"][0]["content"]
+        if "[1] You will lead" not in prompt:
+            raise ValueError("missing evidence")
+        if "Fixture Two" in prompt:
+            return SimpleNamespace(ok=False, status_code=429)
+        data = dict(work=3, scope=2, craft=3, direction=3, terms=2, conflict=False,
+                    why="You have built a studio.", pause="Hiring budget unknown.",
+                    evidence=1, question="Can I hire a team?")
+        return SimpleNamespace(ok=True, json=lambda: {"content": [{"text": json.dumps(data)}]})
+    with patch.object(ja, "ANTHROPIC_KEY", "offline"), patch.object(ja.requests, "get", side_effect=fetch), \
+            patch.object(ja.requests, "post", side_effect=respond):
+        result = hr.run_hunt(ja, agent_id="fixture", agent_no=2,
+            brief=BRIEF, compiled=hr.compile_from_content(BRIEF["content"]),
+            raw=copy.deepcopy(JOBS), prior_payloads=[], state=None,
+            today=date(2026, 9, 6), now=datetime(2026, 9, 6, 8, tzinfo=timezone.utc),
+            memory_rows=MEMORY, brief_line_fn=lambda *args, **kwargs: "")
+    assert result["counts"]["read"] == 1 and result["counts"]["unread"] == 1
+    assert result["read_quality"]["failed"] == {"http_429": 1}
+    role, = result["payload"]["refused"]
+    assert role["company"] == "Fixture One" and role["worth_exploring"]
+    assert role["review"]["passage"] == 1 and result["payload"]["judgment_status"] == "incomplete"

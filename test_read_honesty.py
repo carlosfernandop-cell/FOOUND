@@ -702,10 +702,12 @@ def test_review_requires_evidence_and_keeps_exploration_separate():
     jd = "You will lead the studio and own the creative work."
     base = dict(work=3, scope=2, craft=3, direction=3, terms=2, conflict=False,
                 why="The studio needs your hiring experience.", pause="Reporting line unclear.",
-                evidence="lead the studio and own the creative work", question="Who signs off?")
+                evidence=1, question="Who signs off?")
     def grade(**kw):
         return pr.grade(json.dumps(dict(base, **kw)), jd)
     assert not grade(evidence="text that is not from this job")
+    assert not grade(evidence=2) and not grade(evidence=True) and not grade(evidence=0)
+    assert grade(evidence="1")[3]["passage"] == 1
     assert not grade(scope=True) and not grade(work=5) and not grade(question="vague")
     fit, why, pause, review = grade()
     assert fit == 59
