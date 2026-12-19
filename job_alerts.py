@@ -998,6 +998,10 @@ CLAUDE_MODEL  = "claude-sonnet-5"
 # truncated. The reply is billed only for what the model writes, so a higher
 # ceiling costs nothing on reads that finish early.
 FIT_MAX_TOKENS = 1500
+# The private judge evaluates five dimensions and cites a passage. The
+# response budget also covers reasoning before the visible JSON begins.
+PRIVATE_FIT_MAX_TOKENS = 8192
+PRIVATE_FIT_RETRY_TOKENS = 12288
 MAX_JD_CHARS  = 12000
 MAX_CANDIDATES_TO_SCORE = 25
 
@@ -1208,6 +1212,7 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
         )
         if private:
             prompt = prompt.rsplit("Return ONLY a JSON object", 1)[0] + posting_review.RUBRIC
+        ceiling = PRIVATE_FIT_MAX_TOKENS if private else FIT_MAX_TOKENS
         for attempt in (1, 2):
             try:
                 r = requests.post(
@@ -1219,11 +1224,11 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
                     },
                     json={
                         "model": CLAUDE_MODEL,
-                        "max_tokens": FIT_MAX_TOKENS,
+                        "max_tokens": ceiling,
                         "messages": [{"role": "user", "content": prompt}],
                         **({"system": PRIVATE_JUDGMENT_SYSTEM} if getattr(agent, "working_brief_text", "") else {}),
                     },
-                    timeout=60,
+                    timeout=150 if private else 60,
                 )
             except (requests.Timeout, requests.ConnectionError):
                 if private and attempt == 1:
@@ -1240,12 +1245,15 @@ def score_fit(agent, profile: str, job: dict, jd_text: str):
             body = r.json()
             text = "".join(b.get("text", "") for b in body.get("content", []))
             if private:
-                parsed = posting_review.grade(text, jd_text)
+                truncated = body.get("stop_reason") == "max_tokens"
+                parsed = None if truncated else posting_review.grade(text, jd_text)
                 if parsed:
                     score, why, pause, job["review"] = parsed
                     return score, why, pause
                 prompt += "\nRetry with the exact schema. Evidence must be one integer passage number."
-                reason = "truncated" if body.get("stop_reason") == "max_tokens" else "incomplete"
+                if truncated:
+                    ceiling = PRIVATE_FIT_RETRY_TOKENS
+                reason = "truncated" if truncated else "incomplete"
             else:
                 score, why, pause, reason = _fit_reply(text, str(body.get("stop_reason") or ""))
                 if not reason:
