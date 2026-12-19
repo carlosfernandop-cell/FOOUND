@@ -16,7 +16,7 @@ PUBLIC_HASHES = {
     "favicon.ico": "2fc2923a2f6221de446297b88a2dc6c13fabd3c6689771862058028ab19cb413",
     "foound-dots.svg": "4f07f884033152eae75f6f5883d1142524a9cc90776d5a8bf11c15dc3c8605b6",
     "how-it-works/index.html": "c3e9ea1dcccfa5d894df0303b3e2a02797a29234ad3d1dbad09e3e5b74592e79",
-    "index.html": "9498af42f19ba7a2a426876e5fced251f60a475b2e545633331865bedadb81fd",
+    "index.html": "cce4f2a7c04fe7e5b38f1726b97e4a65bd597c1327f034d8f597ef6001d81b58",
     "mara-at-work.html": "043c08d01e5eeb6b72950fce850ba10b7bb715382956ad9a35a05f6288dcdf65",
     "dot-type.css": "1fc12f439413b542f269c714c5c52dd243c3fd914ec2248517aa99513128c100",
     "dot-motion.js": "5b9f3f41683b41a50117e5d619c665339027f9d768cdb7d036afc63bd598f47e",
