@@ -365,5 +365,9 @@ def test_private_fit_retry_after_truncation_has_more_room_and_never_saves_a_frag
             response("max_tokens", "Partial judgment."), response("end_turn", "Full assessment.")]) as send:
         score, why, _ = ja.score_fit(agent, "Confirmed fixture.", job, JD)
     first, retry = [c.kwargs["json"]["max_tokens"] for c in send.call_args_list]
+    prompt = send.call_args_list[0].kwargs["json"]["messages"][0]["content"]
+    assert "Never cite a missing title prefix" in prompt
+    assert "independently of headcount" in prompt and "you and your" in prompt
+    assert "Equity cannot bridge a base pay" in prompt
     assert 8192 <= first < retry
     assert score >= 60 and why == "Full assessment." and job["review"]["passage"] == 1

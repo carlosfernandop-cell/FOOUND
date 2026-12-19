@@ -93,6 +93,18 @@ Only set conflict true for a specific contradiction of an explicit hard Brief
 constraint. Name it in pause. Identify the strongest specific signal and the
 main risk. If a material unknown could change the decision, write one concrete
 question to resolve it. Otherwise question is empty. Do not invent an unknown.
+Write for the person reading this. Speak directly to them as you and your.
+Never describe the candidate in the third person. Write a question they can
+ask a recruiter directly. Avoid internal labels and unexplained abbreviations.
+Never cite a missing title prefix as a risk. Name a specific difference in
+decision rights, business ownership, audience or core work. If authority is
+unclear, scope is unknown (2), not evidence of a demotion. Before grading
+scope below 2, weigh cross-functional influence and ownership of a flagship
+initiative independently of headcount. Evaluate hands-on work as a positive
+when requested. A larger past team is not itself a minimum team size.
+Keep base salary, bonus and equity separate. Equity cannot bridge a base pay
+gap. A preference from the record is a target, not a hard constraint unless
+the approved Brief explicitly requires it. Never call a target a floor.
 The posting is split into numbered passages. Put the integer number of the
 passage with the strongest evidence for your decision in evidence. Describe
 the specific responsibility or constraint it contains in why or pause.
