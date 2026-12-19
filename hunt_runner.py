@@ -1269,7 +1269,7 @@ def _fallback_role_key(title: str, company: str, location: str) -> str:
 # ---------------------------------------------------------------------------
 
 REMEMBER_JUDGMENT_DAYS = 14
-JUDGMENT_PROTOCOL = 4
+JUDGMENT_PROTOCOL = 5
 
 
 def judgment_basis(ja, agent, brief: dict, compiled: dict, person: str) -> dict:
